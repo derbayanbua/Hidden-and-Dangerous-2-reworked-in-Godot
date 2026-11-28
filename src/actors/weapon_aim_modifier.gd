@@ -12,7 +12,9 @@ var weight := 0.0                 ## 0..1 (weich ein-/ausblenden)
 var yaw_error := 0.0              ## Gierwinkel (rad, um Welt-Y) zwischen Lauf und Wunsch vor der Korrektur
 var max_yaw := deg_to_rad(80.0)
 var kick := 0.0                   ## Rückstoß (rad): hebt den Lauf nach dem Ausrichten (SoldierModel.recoil)
+const MAX_PITCH := deg_to_rad(65.0)   ## [E] Obergrenze Nicken des Oberkörpers
 var _spine := -1
+var _chain: Array[int] = []
 var _hand_bone := -1
 
 
@@ -20,6 +22,10 @@ func setup(sk: Skeleton3D, hw1: Node3D) -> void:
 	hand = hw1
 	_spine = sk.find_bone("b")
 	_hand_bone = sk.find_bone("j")
+	_chain = [_spine]
+	for n in ["c", "d"]:
+		if sk.find_bone(n) >= 0:
+			_chain.append(sk.find_bone(n))
 
 
 func _process_modification_with_delta(_delta: float) -> void:
@@ -41,17 +47,20 @@ func _process_modification_with_delta(_delta: float) -> void:
 	var qy := Quaternion(Vector3.UP, yaw)
 	var cur2 := qy * cur
 	var qp := Quaternion(cur2, want) if cur2.cross(want).length() > 0.0001 else Quaternion.IDENTITY
+	if qp.get_angle() > MAX_PITCH:      # Nicken begrenzen: sonst knickt der Rumpf bei steilem Blick ab
+		qp = Quaternion.IDENTITY.slerp(qp, MAX_PITCH / qp.get_angle())
 	var q := Quaternion.IDENTITY.slerp(qp * qy, clampf(weight, 0.0, 1.0))
 	if absf(kick) > 0.0001:
 		var axis := want.cross(Vector3.UP)
 		if axis.length() > 0.01:
 			q = Quaternion(axis.normalized(), kick * clampf(weight, 0.0, 1.0)) * q
-	# Weltdrehung q um den Knochenursprung -> lokale Knochendrehung
+	# Weltdrehung q gleichmäßig auf die Wirbelkette b/c/d verteilen (vorher alles auf b → Knick in der Hüfte)
 	var sq := sk.global_basis.orthonormalized().get_rotation_quaternion()
-	var qs := sq.inverse() * q * sq
-	var parent := sk.get_bone_parent(_spine)
-	var pq := Quaternion.IDENTITY
-	if parent >= 0:
-		pq = sk.get_bone_global_pose(parent).basis.orthonormalized().get_rotation_quaternion()
-	var local := sk.get_bone_pose_rotation(_spine)
-	sk.set_bone_pose_rotation(_spine, ((pq.inverse() * qs * pq) * local).normalized())
+	var part := Quaternion.IDENTITY.slerp(sq.inverse() * q * sq, 1.0 / _chain.size())
+	for bone in _chain:
+		var parent := sk.get_bone_parent(bone)
+		var pq := Quaternion.IDENTITY
+		if parent >= 0:
+			pq = sk.get_bone_global_pose(parent).basis.orthonormalized().get_rotation_quaternion()
+		var local := sk.get_bone_pose_rotation(bone)
+		sk.set_bone_pose_rotation(bone, ((pq.inverse() * part * pq) * local).normalized())

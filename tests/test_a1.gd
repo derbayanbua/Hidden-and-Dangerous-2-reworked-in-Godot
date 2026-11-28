@@ -87,6 +87,10 @@ func _run() -> void:
 	check(gg.model.orig_figure != null and gg.model.orig_figure.find_child("Skeleton3D", true, false) != null,
 		"Torwache als Original-Figur mit Skelett (ge01*)")
 	check(m.squad.members[0].model.orig_figure != null, "Kommandos als Original-Figur (en01)")
+	var faces := {}
+	for sm in m.squad.members:
+		faces[sm.model.face_texture] = true
+	check(faces.size() == m.squad.members.size() and not faces.has(""), "Kommandos mit eigenem Gesicht (HumanStore) %s" % [faces.keys()])
 	check(rebel.model._orig_anim != null and rebel.model._orig_anim.has_animation("walk"),
 		"Sygurd mit Originalanimationen (idle/walk/run/…)")
 	check(rt.in_cutscene or rt.cutscene_id == 0, "Intro-Zwischensequenz startet (CSC_RunCutscene)")
