@@ -858,6 +858,11 @@ func _try_bridge(space: PhysicsDirectSpaceState3D, params: PhysicsShapeQueryPara
 		dbg = Vector2(a.x - xz[0], a.z - xz[1]).length() < 6.0 or Vector2(b.x - xz[0], b.z - xz[1]).length() < 6.0
 	if dbg:
 		print("BRIDGE? %s -> %s (dy %.2f, d %.2f) Inselgrößen %s" % [a, b, b.y - a.y, Vector2(a.x - b.x, a.z - b.z).length(), str(_dbg_sizes)])
+	if climb and _on_wreck(space, b):
+		# keine Kletterstelle auf Fahrzeugwracks (NORMANDY2 Tiger: Wege über den schrägen Rumpf, Angreifer hingen fest)
+		if dbg:
+			print("   Wrack oben")
+		return 0
 	if climb:
 		# Kletterstelle (Soldier.try_climb bis CLIMB_MAX): Kopffreiheit über dem unteren Punkt bis über die Oberkante
 		params.transform = Transform3D(Basis(), a + Vector3.UP * (0.45 + cap.height * 0.5))
@@ -905,6 +910,17 @@ func _try_bridge(space: PhysicsDirectSpaceState3D, params: PhysicsShapeQueryPara
 	dynamic_root.add_child(link)
 	bridge_links.append(link)
 	return 2 if climb else 1
+
+## true = unter p liegt ein Fahrzeugwrack (Frame-/Modellname mit „vrak“ in der Elternkette)
+func _on_wreck(space: PhysicsDirectSpaceState3D, p: Vector3) -> bool:
+	var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(p + Vector3.UP * 0.5, p + Vector3.DOWN * 0.6, 1))
+	var n: Node = hit.get("collider")
+	while n != null and n != static_root:
+		if String(n.name).to_lower().contains("vrak"):
+			return true
+		n = n.get_parent()
+	return false
+
 
 ## Zusatzprüfung für ebene Inselbrücken (0.12.2, vorher nur auf der Burgkarte nachträglich): die Kapselprüfung per
 ## cast_motion (r 0,25) übersieht Körper, in denen die Kapsel schon startet, und Spalte zwischen Kapsel-Ø und Soldat

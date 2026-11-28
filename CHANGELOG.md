@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.12.8 (28.11.2026)
+
+**DE**
+- **Kommandos mit eigenem Aussehen:** In Originalmissionen trägt jeder Truppsoldat das Modell seiner Uniform und sein
+  eigenes Gesicht aus dem Kader (vorher sahen alle gleich aus).
+- **Natürlicheres Zielen:** Die Zielausrichtung verteilt sich auf die ganze Wirbelsäule, das Nicken ist auf 65° begrenzt;
+  die Figuren knicken nicht mehr in der Hüfte ab.
+- **Operation Schwerttänzer, Endhaus:** Keine Kletterstellen mehr auf Fahrzeugwracks im Navigationsnetz. KI-Soldaten,
+  die an einer Wand festhängen, weichen entlang der Wand aus. Die Angreifer bleiben nicht mehr am Tiger-Wrack hängen.
+
+**EN**
+- **Commandos with their own look:** in original missions every squad member wears the model of their uniform and their
+  own face from the roster (before, all looked the same).
+- **More natural aiming:** aim rotation is spread over the whole spine and pitch is limited to 65°; figures no longer
+  bend at the hip.
+- **Operation Sword Dancer, final house:** no more climb links on vehicle wrecks in the navigation mesh. AI soldiers stuck
+  against a wall now steer along it. Attackers no longer get stuck at the Tiger wreck.
+
 ## 0.12.7 (27.11.2026)
 
 **DE**

@@ -109,7 +109,7 @@ func _spawn_actors() -> void:
 		if i < players.size():
 			runtime.register_actor(String(players[i].get("name", "")), squad.members[i])
 			_player_names.append(String(players[i].get("name", "")).to_lower())
-		squad.members[i].model.attach_orig(orig.character_instance(COMMANDO_MODEL))
+		_attach_commando_figure(squad.members[i])
 	# 2. Übrige Akteure aus actors.bin
 	for a in orig.actors:
 		var nm: String = a.get("name", "")
@@ -177,6 +177,19 @@ func _spawn_actors() -> void:
 
 ## Menschliche Akteure: Deutsche (GE*) als Gegner, Zivilisten (Ci*) wie Sygurd als Verbündete.
 ## Aussehen: Original-Figurenmodell mit Originalanimationen (orig_cache/characters).
+## Figur je Kommando wie im Original: Körper = Modell der angelegten Uniform (items.sav), Gesicht = HumanStore
+## „face_texture“ des Kadersoldaten; ohne Kader/Uniformmodell bleibt COMMANDO_MODEL.
+func _attach_commando_figure(s: Soldier) -> void:
+	var idx := int(s.get_meta("sas", -1))
+	var mdl := Net.uniform_model(int(Game.sas_inventory(idx).get("uniform", -1))) if idx >= 0 else ""
+	var fig: Node3D = orig.character_instance(mdl) if mdl != "" else null
+	s.model.attach_orig(fig if fig else orig.character_instance(COMMANDO_MODEL))
+	if idx >= 0:
+		var face := String(SAS.store(idx).get("face_texture", ""))
+		if face != "":
+			s.model.set_face_texture(face)
+
+
 func _spawn_orig_human(nm: String, model: String, t: Transform3D) -> void:
 	var yaw := t.basis.get_euler().y
 	var s: Soldier

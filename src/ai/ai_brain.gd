@@ -24,6 +24,8 @@ var _aim_target: Soldier
 var _move_target := Vector3.INF
 var _repath := 0.0
 var _stuck_time := 0.0
+var _wall_push := Vector3.ZERO
+var _wall_push_t := 0.0
 var _last_pos := Vector3.ZERO
 ## B-010c: Ersatz `direct_when_off_mesh` (Trupp-KI lief abseits des Netzes direkt aufs Ziel) entfernt – test_a1 und Löser a1
 ## ohne ihn erfüllbar (docs/status/b010c_b032c.md).
@@ -221,6 +223,10 @@ func update_movement(delta: float, face_move := true) -> void:
 		# festgefahren (abseits des Netzes oder an einem stehenden Menschen): seitlich vorbei (Ersatz, kein Originalverhalten)
 		_detour -= delta
 		dir = dir.rotated(Vector3.UP, 1.2 * _detour_sign)
+	if _wall_push_t > 0.0:
+		# [E]: Netzweg (Agentradius 0,2) streift eine Ecke, an der die Kapsel (0,3) hängt: von der Wand weg
+		_wall_push_t -= delta
+		dir = (dir + _wall_push).normalized()
 	soldier.move_input = dir
 	_open_doors_ahead(delta, dir)
 	if face_move and dir.length() > 0.1:
@@ -250,9 +256,27 @@ func update_movement(delta: float, face_move := true) -> void:
 				_detour_sign = -_detour_sign
 				_detour = 1.0
 			return
+	if _stuck_time > 0.5 and _wall_push_t <= 0.0 and not ignore_circumvention:
+		var n := _wall_normal()
+		if n != Vector3.ZERO:
+			_wall_push = n
+			_wall_push_t = 0.6
 	if _stuck_time > 2.5 and not (ignore_circumvention and _stuck_time < 10.0 and _blocked_by_human() != null):
 		_stuck_time = 0.0
 		stop_moving()
+
+
+## Waagrechte Normale der letzten Wandberührung (kein Mensch, kein Boden); ZERO ohne Berührung.
+func _wall_normal() -> Vector3:
+	for i in soldier.get_slide_collision_count():
+		var c := soldier.get_slide_collision(i)
+		var n := c.get_normal()
+		if c.get_collider() is Soldier or n.y > 0.7:
+			continue
+		n.y = 0.0
+		if n.length() > 0.2:
+			return n.normalized()
+	return Vector3.ZERO
 
 
 ## B-044: Lenkpunkt mit waagrechtem Abstand (siehe path_follow_fix).
