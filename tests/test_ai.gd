@@ -304,6 +304,29 @@ func _run_aim(m, rt: LsRuntime, c: Soldier, space: PhysicsDirectSpaceState3D) ->
 	b1.suspended = false
 	b1.script_control = false
 	check(b1.orig_aim_enabled(), "Original-Zielfehler aktiv (Originalmission offline)")
+	# 0x5584B0: Zeitgeber 40 s / N (mind. 10 s), Vorhaltepunkt 10–50 m, kein Wurf im Liegen
+	if true:
+		while w1.weapons.size() <= WeaponData.Slot.GRENADE:
+			w1.weapons.append(null)
+		var keep_g: Weapon = w1.weapons[WeaponData.Slot.GRENADE]
+		w1.weapons[WeaponData.Slot.GRENADE] = Weapon.new(WeaponDB.get_weapon(&"m24"))
+		var keep_a: Dictionary = b1.perception.awareness.duplicate()
+		var keep_l: Dictionary = b1.perception.last_known.duplicate()
+		b1.perception.awareness = {c: 1.0}
+		c.velocity = Vector3.ZERO
+		b1.perception.last_known = {c: w1.global_position + Vector3(0, 0, 25)}
+		b1._gren_ms = 39000.0
+		var g1: Vector3 = b1._orig_grenade_target(0.5)
+		var g2: Vector3 = b1._orig_grenade_target(0.6)
+		b1.perception.last_known = {c: w1.global_position + Vector3(0, 0, 6)}
+		b1._gren_ms = 60000.0
+		var g3: Vector3 = b1._orig_grenade_target(0.1)
+		check(not g1.is_finite() and g2.is_finite() and not g3.is_finite() and b1._gren_ms == 0.0,
+			"0x5584B0 Granate: erst nach 40 s bei 1 Feind, 25 m ja, 6 m nein (Zeitgeber 0)", "%s %s %s" % [g1, g2, g3])
+		b1.perception.awareness = keep_a
+		b1.perception.last_known = keep_l
+		b1._gren_ms = 0.0
+		w1.weapons[WeaponData.Slot.GRENADE] = keep_g
 	var fwd := w1.aim_direction()
 	fwd.y = 0.0
 	fwd = fwd.normalized()
