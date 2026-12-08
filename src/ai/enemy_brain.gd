@@ -832,31 +832,16 @@ func _combat(delta: float) -> void:
 	# Vor der Deckungslogik, damit auch auf dem Weg in Deckung geworfen wird.
 	_grenade_cd = maxf(_grenade_cd - delta, 0.0)
 	var tdist := distance_to(tpos)
-	# B-021 Originalmissionen: hd2.exe 0x552200 erlaubt den Wurf erst ab 20 m und nur bei fast gleicher Höhe
-	# (|Δy|/Abstand < sin 10° = 0,1736) [B]; Obergrenze 32 m und Abklingzeit bleiben [E].
-	var min_gren := 20.0 if _orig_rules() else 8.0
-	var level_ok := not _orig_rules() or absf(tpos.y - soldier.global_position.y) < 0.1736 * maxf(tdist, 0.1)
-	var gren_ok := _no_los_time > 2.0
+	var gpos := Vector3.INF
 	if _orig_rules() and OrigCombatFsm.ai_orig2():
-		gren_ok = false
-		if _grenade_cd <= 0.0:
-			if tdist < min_gren or tdist >= 32.0:
-				if _gren_check <= 0.0:
-					_gren_block("abstand")
-					_gren_check = 0.5
-				_gren_check -= delta
-			elif not level_ok:
-				if _gren_check <= 0.0:
-					_gren_block("neigung")
-					_gren_check = 0.5
-				_gren_check -= delta
-			else:
-				gren_ok = _orig_grenade_ok(tpos, delta)
-	if gren_ok and _grenade_cd <= 0.0 and tdist > min_gren and tdist < 32.0 and level_ok and not stationary:
+		gpos = _orig_grenade_target(delta)      # 0x5584B0 [B]
+	elif _no_los_time > 2.0 and _grenade_cd <= 0.0 and tdist > 8.0 and tdist < 32.0:
+		gpos = tpos
+	if gpos.is_finite() and not stationary:
 		_grenade_cd = randf_range(12.0, 20.0)
-		var gpos := tpos
+		_gren_ms = 0.0      # [P] Zeitgeber +0x1AC beginnt nach dem Wurf neu (auch bei Fehlwurf, sonst Versuch je Bild)
 		if orig_aim_enabled():
-			gpos = _OrigAiAim.grenade_target(tpos, _OrigAiAim.shooting_of(soldier))   # 0x5722B0 Granatzweig [B]
+			gpos = _OrigAiAim.grenade_target(gpos, _OrigAiAim.shooting_of(soldier))   # 0x5722B0 Granatzweig [B]
 		if throw_grenade_at(gpos):
 			stop_moving()
 			_cover_pos = Vector3.INF   # danach neue Deckung wählen
@@ -949,37 +934,54 @@ func _combat(delta: float) -> void:
 ##  - 0x552190: Strahl von eigener Lage + 0,5 m waagrecht zum Ziel + 0,15 m hoch zum Zielpunkt (+0x260 = Kopf [P]) über
 ##    0x6F7C90(…, 3) – Wurf nur bei Ergebnis 0 (= frei [P]). Die alte Nachbaubedingung „Ziel ≥ 2 s unsichtbar“ [E] entfällt.
 ## Takt: höchstens alle 0,5 s geprüft [E] (ein Strahl, keine Pro-Bild-Kosten).
-var _gren_check := 0.0
-var grenade_checks := 0          ## Zähler (Test/Messung)
+## 0.12.9: Die Regeln oben gehören zu 0x552200 = „darf sich hinlegen“ (Haltungswahl 0x552970), NICHT zum Granatwurf.
+## Granatentscheidung = Gehirn-vtable +0x110 → 0x5584B0 [B]: Granate vorhanden, nicht liegend, Zeitgeber (+0x1AC) ≥ 10 s
+## und ≥ 40 s / N (N = bekannte Feinde); Kandidat = Feind, dessen Vorhaltepunkt (Lage + v·t, t = d·1,15/Wurftempo)
+## 10–50 m entfernt ist; mehrere → Schwerpunkt, fernster Ausreißer > 10 m wird gestrichen. Kein Zufall, keine Deckungs-,
+## Sicht-, Schwierigkeits- oder KI-Modus-Prüfung. Kein Kandidat → Zeitgeber 0. Rückgabe INF = kein Wurf.
+## [P] Zeitgeber zählt nur im Kampftakt; „bekannt“ = Wahrnehmung 1,0. Würfe über die Wurfweite des Nachbaus scheitern [E].
+var _gren_ms := 0.0
 
 
-func _orig_grenade_ok(tpos: Vector3, delta: float) -> bool:
-	_gren_check -= delta
-	if _gren_check > 0.0:
-		return false
-	_gren_check = 0.5
+func _orig_grenade_target(delta: float) -> Vector3:
+	_gren_ms += delta * 1000.0
 	var gw: Weapon = soldier.weapons[WeaponData.Slot.GRENADE] if soldier.weapons.size() > WeaponData.Slot.GRENADE else null
-	if gw == null or gw.total_ammo() <= 0:
-		return _gren_block("keine_granate")
-	if orig_fsm == null or orig_fsm.state in [OrigCombatFsm.S_OPEN, OrigCombatFsm.S_LOST, OrigCombatFsm.S_CHOOSE,
-			OrigCombatFsm.S_MOVE, OrigCombatFsm.S_ADVANCE]:
-		return _gren_block("zustand")
-	if not (is_instance_valid(target) and target.is_player_controlled):
-		return _gren_block("kein_spieler")
+	if gw == null or gw.total_ammo() <= 0 or soldier.stance == Soldier.Stance.PRONE or _gren_ms < 10000.0:
+		return Vector3.INF
+	var known: Array = perception.awareness.keys().filter(func(e): return is_instance_valid(e) and e.alive \
+		and perception.awareness[e] >= 1.0)
+	if known.is_empty():
+		_gren_ms = 0.0
+		return Vector3.INF
+	if _gren_ms < 40000.0 / known.size():
+		return Vector3.INF
 	var me := soldier.global_position
-	if not _friends_near(me, 2.0).is_empty():
-		return _gren_block("eigener_2m")
-	grenade_checks += 1
-	var flat := tpos - me
-	flat.y = 0.0
-	var from := me + (flat.normalized() * 0.5 if flat.length() > 0.01 else Vector3.ZERO) + Vector3.UP * 0.15
-	var q := PhysicsRayQueryParameters3D.create(from, tpos + Vector3.UP * 1.6, 1)
-	if not soldier.get_world_3d().direct_space_state.intersect_ray(q).is_empty():
-		return _gren_block("strahl")
-	return true
+	var cand: Array[Vector3] = []
+	for e: Soldier in known:
+		var p: Vector3 = perception.last_known.get(e, e.global_position)
+		var pred := p + e.velocity * (me.distance_to(p) * 1.15 / maxf(gw.data.throw_speed, 1.0))
+		var d2 := me.distance_squared_to(pred)
+		if d2 >= 100.0 and d2 <= 2500.0:
+			cand.append(pred)
+	while cand.size() > 1:
+		var c := Vector3.ZERO
+		for p in cand:
+			c += p / cand.size()
+		var far := 0
+		for i in cand.size():
+			if cand[i].distance_squared_to(c) > cand[far].distance_squared_to(c):
+				far = i
+		if cand[far].distance_squared_to(c) <= 100.0:
+			return c
+		cand.remove_at(far)
+	if cand.is_empty():
+		_gren_ms = 0.0
+		_gren_block("kein_kandidat")
+		return Vector3.INF
+	return cand[0]
 
 
-## Messung: Gründe, aus denen 0x552200 den Wurf verweigert (Test/Sonde)
+## Messung: Gründe, aus denen der Wurf ausbleibt (Test/Sonde)
 var gren_blocks := {}
 
 

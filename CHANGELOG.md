@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.12.9 (08.12.2026)
+
+**DE**
+- **Granatwurf der Gegner wie im Original:** In Originalmissionen entscheidet ein Zeitgeber statt der bisherigen Regel:
+  40 s bei einem bekannten Feind, bei mehreren entsprechend kürzer (mindestens 10 s). Geworfen wird auf den Vorhaltepunkt
+  in 10–50 m, bei mehreren Zielen auf deren Schwerpunkt, nie im Liegen. Die alte Regel (erst ab 20 m, nur ebenes Gelände,
+  nur auf den Spieler) entfällt.
+- Test für die neue Regel ergänzt.
+
+**EN**
+- **Enemy grenade throws as in the original:** in original missions a timer decides instead of the previous rule: 40 s
+  with one known enemy, shorter with several (at least 10 s). The throw goes to the lead point at 10–50 m, to the centroid
+  when there are several targets, never while prone. The old rule (only from 20 m, level ground only, only at the player)
+  is gone.
+- Added a test for the new rule.
+
 ## 0.12.8 (28.11.2026)
 
 **DE**
