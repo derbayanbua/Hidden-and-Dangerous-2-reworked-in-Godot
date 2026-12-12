@@ -327,6 +327,20 @@ func _run_aim(m, rt: LsRuntime, c: Soldier, space: PhysicsDirectSpaceState3D) ->
 		b1.perception.last_known = keep_l
 		b1._gren_ms = 0.0
 		w1.weapons[WeaponData.Slot.GRENADE] = keep_g
+	# 0x524A30 / 0x552970: Sektor (Godot −z = Original +z) und Haltungswahl aus den Knotenmasken
+	var sec := [OrigCombatFsm.sector_bit(Vector3(0, 0, -1)), OrigCombatFsm.sector_bit(Vector3(1, 0, 0)),
+		OrigCombatFsm.sector_bit(Vector3(0, 0, 1)), OrigCombatFsm.sector_bit(Vector3(-1, 0, -1))]
+	var S := Soldier.Stance
+	check(sec == [0x01, 0x04, 0x10, 0x80]
+		and OrigCombatFsm.pick_stance([0, 0, 0], 1, true, S.STAND) == S.PRONE
+		and OrigCombatFsm.pick_stance([0, 0, 0], 1, false, S.STAND) == S.CROUCH
+		and OrigCombatFsm.pick_stance([1, 0, 1], 1, true, S.CROUCH) == S.STAND
+		and OrigCombatFsm.pick_stance([1, 1, 1], 1, true, S.CROUCH) == S.CROUCH
+		and OrigCombatFsm.pick_stance([1, 1, 1], 2, false, S.STAND) == S.CROUCH,
+		"0x552970 Haltungswahl: Sektoren und Reihenfolge liegen/hocken/stehen", str(sec))
+	var net := OrigCombatFsm.walk_net(b1)
+	check(net != null and net.base_stance.size() == net.base_pos.size() and net.base_stance[0] is Array,
+		"Fußwegenetz liefert Haltungsmasken je Knoten")
 	var fwd := w1.aim_direction()
 	fwd.y = 0.0
 	fwd = fwd.normalized()

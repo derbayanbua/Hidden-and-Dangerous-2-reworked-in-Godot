@@ -352,9 +352,56 @@ func _st_move(delta: float) -> void:
 	if not brain.has_move_target() or brain.arrived(1.2) or _state_s > MOVE_ABORT_S:
 		brain.stop_moving()
 		if _target_ok():
+			_fire_stance()
 			_aim_only(delta)
 		# AP-48c [B Ablauf]: nach Ankunft Zeitgeber +0x10 = rand·2000+1500 ms (Zielaufnahme) [B]
 		_enter(S_EVAL, _rand_ms(EVAL_MS))
+
+
+## Richtungssektor 0x524A30 [B]: Bit 0x01 = +z des Originals, weiter im Uhrzeigersinn über +x (0x04), −z (0x10), −x (0x40).
+static func sector_bit(d: Vector3) -> int:
+	var v := Vector2(d.x, -d.z)        # Original-z ist gegenüber Godot gespiegelt
+	if v.length() > 1e-8:
+		v = v.normalized()
+	if v.y > 0.9238795:
+		return 0x01
+	if v.y > 0.38268343:
+		return 0x02 if v.x > 0.0 else 0x80
+	if v.y <= -0.9238795:
+		return 0x10
+	if v.y <= -0.38268343:
+		return 0x08 if v.x > 0.0 else 0x20
+	return 0x04 if v.x > 0.0 else 0x40
+
+
+## Haltungswahl 0x552970 [B]: Knotenmasken [hocken +0x17, stehen +0x18, liegen +0x19]; Reihenfolge liegen (nur mit
+## 0x552200) → hocken → stehen; passt keine, bleibt die Haltung.
+static func pick_stance(masks: Array, bit: int, prone_ok: bool, cur: int) -> int:
+	if int(masks[2]) & bit == 0 and prone_ok:
+		return Soldier.Stance.PRONE
+	if int(masks[0]) & bit == 0:
+		return Soldier.Stance.CROUCH
+	if int(masks[1]) & bit == 0:
+		return Soldier.Stance.STAND
+	return cur
+
+
+# shortcut: Knoten = nächster Netzknoten ≤ 2 m statt Gehirn+0xA4, Haltezeit 6000/3000 ms (0x548B00) fehlt –
+# nachziehen, wenn die Feuerstellung als eigener Zustand nachgebaut wird.
+func _fire_stance() -> void:
+	var net := walk_net(brain) if ai_orig2() else null
+	if net == null:
+		return
+	var k := net.nearest_node(brain.soldier.global_position, 2.0)
+	if k < 0 or not (net.base_stance[k] is Array):
+		return
+	var bit := sector_bit(target_pos - (net.base_pos[k] as Vector3))
+	_stance = pick_stance(net.base_stance[k], bit, int(net.base_stance[k][2]) & bit == 0 and brain.prone_allowed(target_pos), _stance)
+	brain.soldier.stance_request = _stance
+	stance_picks += 1
+
+
+var stance_picks := 0            ## Test/Messung
 
 
 func _st_eval(delta: float) -> void:

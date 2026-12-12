@@ -62,6 +62,10 @@ static func font(kind: String, width: float = 1280.0) -> Font:
 		f = FontFile.new()
 		if f.load_bitmap_font(path) != OK:
 			f = null
+		else:
+			# Ohne Skalierung zeichnet Godot Bitmapschriften immer in ihrer festen Größe (20/21 px) und die Stilhöhe
+			# des Originals (Anteil der Bildhöhe) bliebe wirkungslos – bei 720 Zeilen rund ein Drittel zu groß.
+			f.fixed_size_scale_mode = TextServer.FIXED_SIZE_SCALE_ENABLED
 	_fonts[key] = f
 	return f
 

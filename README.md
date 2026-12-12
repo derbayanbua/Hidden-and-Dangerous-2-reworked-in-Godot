@@ -42,7 +42,11 @@ optisch nicht mehr zu 100 % identisch mit dem Original.
   Original-Missionsskripten, Zielen, Zwischensequenzen, Filmen, Nachbesprechung, Orden und Spielständen; dazu
   Einzelmission, Einzelgänger und Blutbad.
 - **Gegner-KI näher am Original:** Wahrnehmung (Sicht, Gehör, Licht), Kampfablauf, Flankieren, Alarm und Suche
-  nach den Abläufen des Originals; Verbündete und Kameraden mit eigener KI.
+  nach den Abläufen des Originals; Gegner laufen über das Original-Fußwegenetz der Karte, werfen Granaten nach der
+  Original-Regel und wählen in der Feuerstellung liegen, hocken oder stehen wie im Original. Verbündete und
+  Kameraden mit eigener KI.
+- **Kommandos mit eigenem Aussehen:** Jeder Truppsoldat trägt das Modell seiner Uniform und sein eigenes Gesicht.
+- **Waffen wie im Original:** Schaden, Streuung und Rückstoß nach den Originalwerten.
 - **Befehlsmenü am Ziffernblock** wie im Original (Bewegung, Angriff, Aktion, Formation, Taktik-Modus),
   **leise Befehle** (geduckt schleichen, schallgedämpfte Waffen), taktische Karte mit Wegpunkten.
 - **Tarnung** in Feinduniform, **Kameraden heilen** mit dem Erste-Hilfe-Kit, **Soldatenwerte** (Gesundheit, Kraft,
@@ -55,7 +59,10 @@ optisch nicht mehr zu 100 % identisch mit dem Original.
   Internet: **Serverbrowser** über einen Masterserver und **Ranglisten (online)**. Ist der Masterserver nicht
   erreichbar, zeigt das Spiel einen Hinweis; **Beitritt per IP**, Favoriten und LAN funktionieren trotzdem.
 - **Dedizierter Server** mit eigenem Konfigurations-Launcher (nach dem Vorbild des Original-ServerLaunchers).
-- **Testkarte „Bavaria (Test)“**: eigener Kartenentwurf für Mehrspieler und als Übungseinsatz.
+- **Testkarten „Bavaria (Test)“ und „Castle (Test)“**: eigene Kartenentwürfe für den Mehrspieler. Bavaria gibt es
+  auch als Übungseinsatz; Castle ist eine Burganlage auf einem Höhenrücken (Deathmatch, Team-Deathmatch und
+  Eroberung mit Frontlinie).
+- **Eigene Karten:** Karten lassen sich als eigenes Paket erstellen und laden (Vorlage und Exportskript in `tools/`).
 - **Sprachen:** Deutsch, Englisch, Französisch, Italienisch, Spanisch, Tschechisch (Originaltexte der jeweiligen
   Installation; Sprachaufnahmen nur deutsch).
 
@@ -78,11 +85,12 @@ ohne Wertung. Ist der Masterserver nicht erreichbar, funktionieren Beitritt per 
 Offizielles Paket `DangerousHidden2_vX.Y.Z_linux_public.tar.gz` (x86_64, gleicher Spielstand und Masterserver-Zugang
 wie Windows). Entpacken, `./DangerousHidden2.sh` starten (bei Bedarf `chmod +x DangerousHidden2.x86_64 *.sh`).
 Voraussetzung: 64-Bit-Linux mit Vulkan-Treiber. Programm, `.pck` und `version.txt` immer gemeinsam ersetzen.
-Originaldaten: Das Werkzeugmenü läuft derzeit nur unter Windows – `orig_cache` auf einem Windows-PC/einer Windows-VM mit
-eigener Hidden-&-Dangerous-2-Installation erzeugen und den Ordner neben `DangerousHidden2.x86_64` kopieren. Dedizierter
+Originaldaten: mit dem Werkzeugmenü `bash tools/user/hd2_menu.sh` aus der eigenen Hidden-&-Dangerous-2-Installation
+exportieren (siehe Installation unten) oder einen unter Windows erzeugten `orig_cache` neben `DangerousHidden2.x86_64`
+kopieren. Dedizierter
 Server: `./DedicatedServer.sh`; UDP 11001, 11002, 27101 freigeben. Der Linux-Build ist neu und unter Linux noch wenig erprobt.
 
-## Screenshots (v0.11)
+## Screenshots (v0.12)
 
 | Hauptmenü / Main menu | Einsatz Arktis / Arctic mission |
 |---|---|
@@ -183,7 +191,7 @@ Die erzeugten Daten stammen aus dem eigenen Spiel und dürfen nicht weitergegebe
 
 ## Stand
 
-In aktiver Entwicklung (Version 0.11.x). Alle Kampagnen sind mit Originaldaten spielbar und werden
+In aktiver Entwicklung (Version 0.12.x). Alle Kampagnen sind mit Originaldaten spielbar und werden
 laufend mit dem Original abgeglichen; vollständig fehlerfrei ist noch keine davon.
 - **Es gibt noch diverse Fehler**, z. B. hängende oder unpassend reagierende KI, Abweichungen in einzelnen
   Missionsabläufen, Darstellungsfehler und Performance-Einbrüche auf großen Karten.
@@ -245,7 +253,11 @@ Some textures, effects and objects have already been replaced or extended with n
   original mission scripts, objectives, cutscenes, movies, debriefing, medals and save games; plus single mission,
   lone wolf and carnage.
 - **Enemy AI closer to the original:** perception (sight, hearing, light), combat flow, flanking, alarm and search
-  following the original's logic; allies and squad mates with their own AI.
+  following the original's logic; enemies walk along the map's original footpath network, throw grenades by the
+  original rule and choose prone, crouching or standing at their firing position as in the original. Allies and
+  squad mates with their own AI.
+- **Commandos with their own look:** every squad member wears the model of their uniform and their own face.
+- **Weapons as in the original:** damage, spread and recoil follow the original values.
 - **Numpad command menu** as in the original (move, attack, action, formation, tactical mode), **silent orders**
   (crouched sneaking, silenced weapons), tactical map with waypoints.
 - **Disguise** in enemy uniform, **heal comrades** with the first-aid kit, **soldier stats** (health, strength,
@@ -258,7 +270,10 @@ Some textures, effects and objects have already been replaced or extended with n
   Internet: **server browser** via a master server and **online rankings**. If the master server cannot be reached,
   the game shows a notice; **joining by IP**, favourites and LAN still work.
 - **Dedicated server** with its own configuration launcher (modelled on the original ServerLauncher).
-- **Test map "Bavaria (Test)"**: our own map design for multiplayer and as a practice mission.
+- **Test maps "Bavaria (Test)" and "Castle (Test)"**: our own map designs for multiplayer. Bavaria is also
+  available as a practice mission; Castle is a castle on a ridge (deathmatch, team deathmatch and occupation with
+  a front line).
+- **Custom maps:** maps can be built and loaded as their own package (template and export script in `tools/`).
 - **Languages:** German, English, French, Italian, Spanish, Czech (original texts of the respective installation;
   voice recordings German only).
 
@@ -279,12 +294,12 @@ cannot be reached, joining by IP, favourites and LAN still work.
 
 Official package `DangerousHidden2_vX.Y.Z_linux_public.tar.gz` (x86_64, same game and master-server access as Windows).
 Extract and run `./DangerousHidden2.sh` (if needed `chmod +x DangerousHidden2.x86_64 *.sh`). Requires 64-bit Linux with a
-Vulkan driver. Always replace program, `.pck` and `version.txt` together. Original data: the tools menu currently runs on
-Windows only – create `orig_cache` on a Windows PC/VM with your own Hidden & Dangerous 2 installation and copy the folder
-next to `DangerousHidden2.x86_64`. Dedicated server: `./DedicatedServer.sh`; open UDP 11001, 11002, 27101. The Linux build
+Vulkan driver. Always replace program, `.pck` and `version.txt` together. Original data: export it from your own
+Hidden & Dangerous 2 installation with the tools menu `bash tools/user/hd2_menu.sh` (see installation below), or copy an
+`orig_cache` created on Windows next to `DangerousHidden2.x86_64`. Dedicated server: `./DedicatedServer.sh`; open UDP 11001, 11002, 27101. The Linux build
 is new and has seen little testing on Linux so far.
 
-## Screenshots (v0.11)
+## Screenshots (v0.12)
 
 See the table in the German section above (captions in both languages).
 
@@ -373,7 +388,7 @@ The generated data comes from your own game and must not be redistributed.
 
 ## Status
 
-In active development (version 0.11.x). All campaigns are playable with original data and are continuously compared
+In active development (version 0.12.x). All campaigns are playable with original data and are continuously compared
 with the original; none of them is completely bug-free yet.
 - **There are still various bugs**, e.g. stuck or oddly reacting AI, deviations in individual mission flows, display
   errors and performance drops on large maps.

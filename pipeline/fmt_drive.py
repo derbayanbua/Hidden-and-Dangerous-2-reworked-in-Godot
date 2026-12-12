@@ -127,7 +127,9 @@ def network_json(sec):
     out_nodes = []
     for n in nodes:
         # Verbindung: [Zielknoten, Kosten]; Kosten ≈ Abstand × 224 (empirisch, Median 223,9)
+        # Haltungs-Sperrmasken je Richtungssektor (hd2.exe 0x552970/0x524A30): Knoten +0x17 hocken, +0x18 stehen, +0x19 liegen
         out_nodes.append({"pos": cpos(n["raw"]), "width_m": n["width"] / 16.0, "flags": n["flags"],
+                          "stance_mask": list(bytes.fromhex(n["rest"])[1:4]),
                           "near_player_excluded": bool(n["flags"] & 0x100),
                           "links": [[t, v] for t, v in n["links"]]})
     return {

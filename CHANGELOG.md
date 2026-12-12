@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.12.10 (14.12.2026)
+
+**DE**
+- **Haltung der Gegner in der Feuerstellung wie im Original:** In Originalmissionen wählen Gegner beim Beziehen einer
+  Stellung liegen, hocken oder stehen nach den Richtungsdaten des Original-Wegenetzes (acht Sektoren zum Ziel). Hinlegen
+  nur ab 20 m, auf ebenem Gelände, ohne Kameraden im Umkreis von 2 m und mit freier Schussbahn knapp über dem Boden.
+- Wegenetz-Export liefert die Haltungsdaten je Knoten. Dafür die Originaldaten einmal neu konvertieren; ohne Neukonvertierung
+  bleibt das bisherige Verhalten.
+- Test für Sektoren und Haltungswahl ergänzt.
+- **Befehlsmenü und Anzeigetexte in Originalgröße:** Die Originalschrift wird jetzt auf die Stilhöhe des Originals
+  skaliert (vorher bei kleinen Auflösungen rund ein Drittel zu groß). Der Rahmen des Befehlsmenüs bleibt in
+  Originalgröße und ist wie im Original aus Papierfläche, Randleisten, Ecken und Trennleiste aufgebaut; die Zeile mit
+  der Ziffernblock-Belegung steht klein über dem Rahmen.
+- README überarbeitet, neue Screenshots.
+
+**EN**
+- **Enemy stance at the firing position as in the original:** in original missions enemies taking up a position choose
+  prone, crouching or standing from the direction data of the original path network (eight sectors towards the target).
+  Prone only from 20 m, on level ground, with no comrade within 2 m and a clear line of fire just above the ground.
+- The path network export now carries the stance data per node. Convert the original data once more for this; without
+  reconversion the previous behaviour stays.
+- Test for sectors and stance choice added.
+- **Command menu and HUD texts at original size:** the original font is now scaled to the original style height
+  (previously about a third too large at low resolutions). The command menu frame keeps its original size and is built
+  as in the original from paper area, border strips, corners and a divider; the line with the numpad assignment sits
+  in small type above the frame.
+- README revised, new screenshots.
+
 ## 0.12.9 (08.12.2026)
 
 **DE**

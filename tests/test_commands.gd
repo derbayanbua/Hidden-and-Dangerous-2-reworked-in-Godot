@@ -666,6 +666,9 @@ func _b019(m: Mission, c: PlayerController, cm: CommandMenu, sq: SquadManager, l
 	var vs := cm.get_viewport().get_visible_rect().size
 	check(cm._panel != null and cm._panel.visible and absf(r.position.y / vs.y - 0.60292) < 0.01 and r.position.x < 1.0
 		and absf(r.size.y / vs.y - 0.284) < 0.01, "Menü im Original-Frame „rollmenu“ (x 0–0,226, y 0,603–0,887)", str(r))
+	await frames(2)
+	check(cm._panel.size.is_equal_approx(r.size) and cm._box.position.y + cm._line_y <= r.size.y,
+		"Rahmen bleibt in Originalgröße, alle Zeilen passen hinein", "%s / Inhalt %s" % [cm._panel.size, cm._line_y])
 	if FileAccess.file_exists(OrigLevel.cache_root() + "/ui/hud/textures/x_mo2.png"):
 		check(cm.rollmenu_tex != null, "Hintergrund = Originaltextur x_mo2 (gameinterface.4ds)")
 	if OrigFonts.available():
