@@ -166,7 +166,8 @@ var base_pos: Array = []       ## Knoten -> Vector3 (Godot-Koordinaten)
 var base_adj: Array = []       ## Knoten -> Array[int] (Verbindungen laut Datei, fast immer beidseitig)
 var name_node := {}            ## NAME (groß) -> Knoten
 var base_flags: Array = []     ## Knoten -> Flags +0x14 aus der Datei (0x40 = Skriptplatz reserviert)
-var script_slot := {}          ## Knoten -> true, wenn sein Skriptplatz belegt ist (Bit 0x80)
+var base_stance: Array = []    ## Knoten -> [hocken, stehen, liegen] Sperrmaske je Sektor (+0x17/+0x18/+0x19) oder null (alter Cache)
+var script_slot := {}         ## Knoten -> true, wenn sein Skriptplatz belegt ist (Bit 0x80)
 var strict := true             ## Join-Prüfung 0x5248C0 anwenden, sobald das Grundnetz geladen ist
 const JOIN_MAX_DIST := 250.0   ## 0x8109CC [B]
 var _astar: AStar3D
@@ -176,6 +177,7 @@ func load_base(walk) -> void:
 	base_pos.clear()
 	base_adj.clear()
 	base_flags.clear()
+	base_stance.clear()
 	name_node.clear()
 	if not (walk is Dictionary):
 		return
@@ -183,6 +185,7 @@ func load_base(walk) -> void:
 		var p: Array = n.get("pos", [0, 0, 0])
 		base_pos.append(Vector3(p[0], p[1], p[2]))
 		base_flags.append(int(n.get("flags", 0x40)))
+		base_stance.append(n.get("stance_mask"))
 		var adj: Array = []
 		for l in n.get("links", []):
 			adj.append(int(l[0]))

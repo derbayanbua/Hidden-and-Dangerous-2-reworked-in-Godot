@@ -940,6 +940,8 @@ func _combat(delta: float) -> void:
 ## 10–50 m entfernt ist; mehrere → Schwerpunkt, fernster Ausreißer > 10 m wird gestrichen. Kein Zufall, keine Deckungs-,
 ## Sicht-, Schwierigkeits- oder KI-Modus-Prüfung. Kein Kandidat → Zeitgeber 0. Rückgabe INF = kein Wurf.
 ## [P] Zeitgeber zählt nur im Kampftakt; „bekannt“ = Wahrnehmung 1,0. Würfe über die Wurfweite des Nachbaus scheitern [E].
+# shortcut: Wurfweite des Nachbaus ≈ 33 m (throw_speed 18), Kandidaten bei 33–50 m werfen zu kurz – nachziehen,
+# wenn die Original-Wurfbahn (Tempo/Winkel) dekodiert ist.
 var _gren_ms := 0.0
 
 
@@ -988,6 +990,20 @@ var gren_blocks := {}
 func _gren_block(why: String) -> bool:
 	gren_blocks[why] = int(gren_blocks.get(why, 0)) + 1
 	return false
+
+
+## „Darf sich hinlegen“ 0x552200 [B]: Ziel = Spielerfigur, ≥ 20 m, |Δy|/d < sin 10°, kein Eigener < 2 m, freier Strahl
+## ab +0,15 m zum Ziel. Die Zustandsbedingung (nicht 0/2/6/7/9) entfällt: der Aufruf kommt nur aus der Feuerstellung.
+func prone_allowed(tpos: Vector3) -> bool:
+	var me := soldier.global_position
+	var d := me.distance_to(tpos)
+	if not (is_instance_valid(target) and target.is_player_controlled) or d < 20.0 or absf(tpos.y - me.y) >= 0.1736 * d:
+		return false
+	if not _friends_near(me, 2.0).is_empty():
+		return false
+	var flat := Vector3(tpos.x - me.x, 0.0, tpos.z - me.z).normalized()
+	var q := PhysicsRayQueryParameters3D.create(me + flat * 0.5 + Vector3.UP * 0.15, tpos + Vector3.UP * 1.6, 1)
+	return soldier.get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
 
 func _friends_near(p: Vector3, r: float) -> Array:

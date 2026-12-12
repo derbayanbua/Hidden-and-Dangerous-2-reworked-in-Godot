@@ -113,8 +113,9 @@ var point_override := Vector3.INF    ## Tests: Zielpunkt statt Fadenkreuz
 var last_command := -1
 var last_speech: Array = []          ## [Soldat, Sound-ID] des zuletzt gesprochenen Satzes
 var last_order_voice := -1           ## Sound-ID der letzten Befehlsansage des Anführers
-var _panel: PanelContainer
-var _box: VBoxContainer
+var _panel: Control
+var _keys: Label
+var _box: Control
 
 
 static func _load() -> void:
@@ -223,6 +224,7 @@ func close() -> void:
 	is_open = false
 	if _panel:
 		_panel.visible = false
+		_keys.visible = false
 
 
 func _process(_delta: float) -> void:
@@ -904,7 +906,7 @@ func lines() -> PackedStringArray:
 const ROLLMENU_RECT := [0.00001, 0.60292, 0.22584, 0.88692]   ## Fallback, wenn hud_spec fehlt
 var rollmenu_rect: Array = ROLLMENU_RECT
 var rollmenu_tex: Texture2D = null
-var _bg: TextureRect
+var _bg: Control
 
 
 func _load_rollmenu() -> void:
@@ -916,12 +918,49 @@ func _load_rollmenu() -> void:
 		if String(e.get("name", "")) == "rollmenu":
 			if e.get("rect") is Array:
 				rollmenu_rect = e["rect"]
-			var tf := String(e.get("texture", ""))
-			if tf != "" and FileAccess.file_exists(dir + "/" + tf):
-				var img := Image.load_from_file(dir + "/" + tf)
-				if img:
-					rollmenu_tex = ImageTexture.create_from_image(img)
+			rollmenu_tex = _hud_tex(dir + "/" + String(e.get("texture", "")))
+			var base := (dir + "/" + String(e.get("texture", ""))).get_base_dir()
+			_edge_tex = _hud_tex(base + "/x_mo1.png")
+			_paper_tex = _hud_tex(base + "/x_mt.png")
 			break
+
+
+func _hud_tex(path: String) -> Texture2D:
+	var img := Image.load_from_file(path) if FileAccess.file_exists(path) else null
+	return ImageTexture.create_from_image(img) if img else null
+
+
+## Rahmen wie das Modell „rollmenu“ (gameinterface.4ds, Lagen bei 768 Bildzeilen): Papier x_mt gekachelt innerhalb der
+## 10 px breiten Randleisten x_mo1 (u 0,356–0,965, v 0 = außen), Ecken x_mo2, Trennleiste 21–30 px unter der Oberkante.
+## shortcut: Ecken ohne die abgeschrägte Außenkante des Modells; bei Bedarf die Dreiecke des Modells exportieren.
+const FRAME_EDGE := 10.0 / 768.0
+const FRAME_RULE := [21.0 / 768.0, 30.2 / 768.0, 3.7 / 768.0]   ## oben, unten, seitlicher Abstand
+var _edge_tex: Texture2D = null
+var _paper_tex: Texture2D = null
+
+
+func _draw_frame() -> void:
+	var s := _bg.size
+	if _edge_tex == null or _paper_tex == null or rollmenu_tex == null:
+		_bg.draw_rect(Rect2(Vector2.ZERO, s), Color(0.06, 0.07, 0.05, 0.72))
+		return
+	var h := get_viewport().get_visible_rect().size.y
+	var b := FRAME_EDGE * h
+	_bg.draw_texture_rect(_paper_tex, Rect2(b, b, s.x - 2 * b, s.y - 2 * b).grow(0.5), true)
+	var src := Rect2(0.356 * _edge_tex.get_width(), 0, 0.609 * _edge_tex.get_width(), _edge_tex.get_height())
+	_bg.draw_texture_rect_region(_edge_tex, Rect2(b, 0, s.x - 2 * b, b), src)
+	_bg.draw_texture_rect_region(_edge_tex, Rect2(b, s.y, s.x - 2 * b, -b), src)
+	_bg.draw_set_transform(Vector2(0, s.y - b), -PI / 2)
+	_bg.draw_texture_rect_region(_edge_tex, Rect2(0, 0, s.y - 2 * b, b), src)
+	_bg.draw_set_transform(Vector2(s.x, b), PI / 2)
+	_bg.draw_texture_rect_region(_edge_tex, Rect2(0, 0, s.y - 2 * b, b), src)
+	_bg.draw_set_transform(Vector2.ZERO, 0)
+	_bg.draw_texture_rect(rollmenu_tex, Rect2(s.x - b, 0, b, b), false)
+	_bg.draw_texture_rect(rollmenu_tex, Rect2(b, 0, -b, b), false)
+	_bg.draw_texture_rect(rollmenu_tex, Rect2(s.x - b, s.y, b, -b), false)
+	_bg.draw_texture_rect(rollmenu_tex, Rect2(b, s.y, -b, -b), false)
+	var r0: float = FRAME_RULE[0] * h
+	_bg.draw_texture_rect_region(_edge_tex, Rect2(FRAME_RULE[2] * h, r0, s.x - 2 * FRAME_RULE[2] * h, FRAME_RULE[1] * h - r0), src)
 
 
 ## Bildschirmrechteck des Menüs (4:3-Rahmen auf voller Höhe, links verankert).
@@ -935,38 +974,46 @@ func menu_rect() -> Rect2:
 func _redraw() -> void:
 	if _panel == null:
 		_load_rollmenu()
-		_panel = PanelContainer.new()
+		# Fester Rahmen in Originalgröße: Inhalt wird abgeschnitten, nie der Rahmen vergrößert.
+		_panel = Control.new()
 		_panel.name = "RollMenu"
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.06, 0.07, 0.05, 0.0 if rollmenu_tex else 0.72)
-		sb.set_content_margin_all(6)
-		_panel.add_theme_stylebox_override("panel", sb)
+		_panel.clip_contents = true
 		_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(_panel)
-		_bg = TextureRect.new()
+		_bg = Control.new()
 		_bg.name = "RollMenuTexture"
-		_bg.texture = rollmenu_tex
-		_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		_bg.stretch_mode = TextureRect.STRETCH_SCALE
+		_bg.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 		_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_bg.show_behind_parent = true
+		_bg.draw.connect(_draw_frame)
 		_panel.add_child(_bg)
-		_box = VBoxContainer.new()
-		_box.add_theme_constant_override("separation", 0)
+		_box = Control.new()
 		_panel.add_child(_box)
+		_keys = _mk_label("", 9, Color(0.86, 0.83, 0.72))
+		_keys.name = "KeyLine"
+		_keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_keys.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+		add_child(_keys)
 	var mr := menu_rect()
+	var vs := get_viewport().get_visible_rect().size
 	_panel.position = mr.position
 	_panel.size = mr.size
-	_panel.custom_minimum_size = mr.size
+	_bg.size = mr.size
+	_bg.queue_redraw()
+	# Textblock ab der Rahmenoberkante (Stilrand 0,005), Einträge innerhalb der Randleiste.
+	_box.position = Vector2(FRAME_EDGE * vs.y, 0.005 * vs.y)
+	_box.size = Vector2(mr.size.x - 2.0 * FRAME_EDGE * vs.y, 0)
+	_line_y = 0.0
 	var fs := maxi(9, int(mr.size.y / 17.0))
-	var vs := get_viewport().get_visible_rect().size
 	for c in _box.get_children():
 		c.queue_free()
 	var hl := _mk_label(header(), fs + 1, Color(0.95, 0.9, 0.7))
 	_orig_style(hl, OrigFonts.ST_MENU_TITLE if menu_id == MAIN else OrigFonts.ST_MENU_TITLE_SUB, vs)
+	_fix_line(hl, 0.022 * vs.y)
 	_box.add_child(hl)
+	_line_y += (FRAME_RULE[1] - 0.027 + 0.008) * vs.y   # Trennleiste + oberer Rand der Zielzeile (Stil 0x31: 0,008)
 	var tl := _mk_label(target_line(), fs, Color(0.85, 0.8, 0.62))
 	_orig_style(tl, OrigFonts.ST_MENU_TARGET, vs)
+	_fix_line(tl, 0.020 * vs.y)
 	tl.name = "TargetLine"
 	_box.add_child(tl)
 	var ls := lines()
@@ -982,14 +1029,16 @@ func _redraw() -> void:
 			st = OrigFonts.ST_MENU_MARKED
 		var l := _mk_label(ls[i], fs, col)
 		_orig_style(l, st, vs)
+		_fix_line(l, 0.021 * vs.y)
 		l.name = "Item%d" % i
 		_box.add_child(l)
-	# Ziffernblock-Belegung (Num 0 = alle, Num 1–6 = Kameraden ohne den aktiven Soldaten) [D]
-	if menu_id == MAIN:
-		var kl := _mk_label(key_line(), maxi(8, fs - 2), Color(0.75, 0.72, 0.62))
-		_orig_style(kl, OrigFonts.ST_MENU_GREY, vs)
-		kl.name = "KeyLine"
-		_box.add_child(kl)
+	# Ziffernblock-Belegung (Num 0 = alle, Num 1–6 = Kameraden ohne den aktiven Soldaten) [D]: nicht im Original,
+	# deshalb außerhalb des Rahmens, klein über der Oberkante und auf Rahmenbreite umbrochen.
+	_keys.text = key_line() if menu_id == MAIN else ""
+	_keys.add_theme_font_size_override("font_size", maxi(8, int(0.017 * vs.y)))
+	_keys.size = Vector2(mr.size.x, 0.06 * vs.y)
+	_keys.position = mr.position - Vector2(-FRAME_EDGE * vs.y * 0.3, _keys.size.y + 2.0)
+	_keys.visible = is_open
 	_panel.visible = is_open
 
 
@@ -1012,6 +1061,17 @@ func _orig_style(l: Label, style_id: int, vs: Vector2) -> void:
 	if OrigFonts.apply(l, style_id, vs.y, vs.x):
 		orig_font = true
 		l.remove_theme_color_override("font_shadow_color")
+
+
+## Zeile auf die Stilhöhe des Originals festlegen (Zeilenabstand der Schrift zählt nicht), Überlänge abschneiden.
+var _line_y := 0.0
+
+
+func _fix_line(l: Label, h: float) -> void:
+	l.clip_text = true
+	l.custom_minimum_size.x = _box.size.x
+	l.position.y = _line_y
+	_line_y += h
 
 
 func _mk_label(t: String, size: int, col: Color) -> Label:
