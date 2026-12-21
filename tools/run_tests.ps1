@@ -30,6 +30,7 @@ $suites = @(
   @{ name = "test_ai_fsm";   args = "--headless -- --mission=a1_blizzard --autoplay=test_ai --phase=fsm" },
   @{ name = "test_ai_aim";   args = "--headless -- --mission=a1_blizzard --autoplay=test_ai --phase=aim" },   # 0.11.7 KI-Zielfehler 0x5722B0
   @{ name = "test_ai_ap6";   args = "--headless -- --mission=a1_blizzard --autoplay=test_ai --phase=ap6" },
+  @{ name = "test_ai_fight"; args = "--headless -- --mission=a1_blizzard --autoplay=test_ai --phase=fight" },   # 0.13 Gefecht 0x548840
   @{ name = "test_b044";     args = "--headless -- --mission=a1_blizzard --autoplay=test_b044" },   # B-044 Gegner-Stillstand
   @{ name = "test_ally_no2"; args = "--headless -- --mission=no2_schwerttaenzer --autoplay=test_ally_no2" },   # 0.10.1 Verbündete Schwerttänzer
   @{ name = "test_ally_a1";  args = "--headless -- --mission=a1_blizzard --autoplay=test_ally_no2" },   # 0.10.1 Seite 4 (Rebel)
@@ -99,6 +100,7 @@ $suites = @(
   @{ name = "test_vehicle_sight"; args = "--headless -- --mission=af1_spaghetti_airport --autoplay=test_vehicle_sight" },   # Visiersicht 4:3-Maske je Seitenverhaeltnis
   @{ name = "test_tank_rockets"; args = "--headless -- --mission=af1_spaghetti_airport --autoplay=test_tank_rockets" },   # Raketen gegen panzer01 (docs/status/panzer_schaden.md)
   @{ name = "test_water";    args = "--headless -- --mission=nw1_dampfleitung --autoplay=test_water" },
+  @{ name = "test_w1_water"; args = "--headless -- --mission=nw1_dampfleitung --autoplay=test_w1_water" },
   @{ name = "test_orig_vehicles_cz1"; args = "--headless -- --mission=cz1_eintrittsgeld --autoplay=test_orig_vehicles" },
   @{ name = "test_orig_vehicles_nw1"; args = "--headless -- --mission=nw1_dampfleitung --autoplay=test_orig_vehicles" },
   @{ name = "test_cz2_parts"; args = "--headless -- --mission=cz4_volksfest --autoplay=test_cz2_parts" },
@@ -109,6 +111,9 @@ $suites = @(
   @{ name = "test_fix0103_no2"; args = "--headless -- --mission=no2_schwerttaenzer --autoplay=probe_gap_drive --strict=1 --goal_r=3.5 --veh=Hakl --goals=Hakl_4,Hakl_5 --sig=r_n2_wave2_1:1@3;r_n2_wave2_1:10@6 --dur=90 --speed=1 --test_timeout=900"; timeout = 1200 },   # Halbkette bis Hakl_5
   @{ name = "test_commands"; args = "--headless -- --mission=m01_funkfeuer --autoplay=test_commands" },
   @{ name = "test_follow_spacing"; args = "--headless -- --mission=m01_funkfeuer --autoplay=test_follow_spacing" },
+  @{ name = "test_no2_squad"; args = "--headless -- --mission=no2_schwerttaenzer --autoplay=test_no2_squad" },
+  @{ name = "test_af4u_use"; args = "--headless -- --mission=af4_karawane --autoplay=test_af4u_use" },
+  @{ name = "test_noa"; args = "--headless -- --mission=no1_leuchtturm --autoplay=test_noa" },
   @{ name = "test_quick_line"; args = "--headless -- --mission=m01_funkfeuer --autoplay=test_quick_line" },
   @{ name = "test_b0112_lipsync"; args = "--headless -- --mission=a1_blizzard --autoplay=test_b0112_lipsync" },
   @{ name = "test_master_client"; args = "--headless -- --autoplay=test_master_client --profiles_dir=user://test_master_client --noimport" },   # 0.11.1 Master (lokaler Mock)

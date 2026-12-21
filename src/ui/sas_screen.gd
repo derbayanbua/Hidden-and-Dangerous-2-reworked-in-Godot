@@ -121,7 +121,8 @@ func show_team() -> void:
 		if idx == focus_idx:
 			draw_frame("selector", pr.position - p0)
 		hit(pr, func(dbl: bool): _pool_click(idx, dbl), "Pool%d" % idx)
-	_scrollbar_h("scroll00", "normal09", "sliderbase", float(pool_ofs), float(maxi(pool.size() - POOL_PHOTOS.size(), 0)))
+	_scrollbar_h("scroll00", "normal09", "sliderbase", float(pool_ofs), float(maxi(pool.size() - POOL_PHOTOS.size(), 0)),
+		func(v: int): _scroll_pool(v - pool_ofs))
 	orig_button("barrow up", "", func(): _scroll_pool(-1), pool_ofs > 0, "PoolLeft")
 	orig_button("barrow down", "", func(): _scroll_pool(1), pool_ofs < pool.size() - POOL_PHOTOS.size(), "PoolRight")
 	# Name + Rang des gewählten Soldaten (bnamexx)
@@ -191,20 +192,55 @@ func _team_click(idx: int, dbl: bool) -> void:
 
 
 ## Waagrechte Bildlaufleiste: Leiste + Schieber an der Position pos/max
-func _scrollbar_h(bar_frame: String, knob: String, base: String, pos: float, mx: float) -> void:
+func _scrollbar_h(bar_frame: String, knob: String, base: String, pos: float, mx: float, setter := Callable()) -> void:
 	draw_frame(bar_frame)
 	var b := rect(base)
 	var k := rect(knob)
 	var frac: float = 0.0 if mx <= 0.0 else clampf(pos / mx, 0.0, 1.0)
 	draw_frame(knob, Vector2(b.position.x + (b.size.x - k.size.x) * frac - k.position.x, 0))
+	_scroll_hit(b, k.size.x, false, int(pos), int(mx), setter, base)
 
 
-func _scrollbar_v(bar_frame: String, knob: String, base: String, pos: float, mx: float) -> void:
+func _scrollbar_v(bar_frame: String, knob: String, base: String, pos: float, mx: float, setter := Callable()) -> void:
 	draw_frame(bar_frame)
 	var b := rect(base)
 	var k := rect(knob)
 	var frac: float = 0.0 if mx <= 0.0 else clampf(pos / mx, 0.0, 1.0)
 	draw_frame(knob, Vector2(0, b.position.y + (b.size.y - k.size.y) * frac - k.position.y))
+	_scroll_hit(b, k.size.y, true, int(pos), int(mx), setter, base)
+
+
+## Bedienung der Bildlaufleiste: Klick auf die Leiste oder Ziehen setzt den Schieber dorthin, Mausrad blättert um 1.
+## setter(neuer_versatz) stellt den Versatz ein und baut die Seite neu auf; die neue Leiste übernimmt das Ziehen.
+func _scroll_hit(b: Rect2, knob_len: float, vertical: bool, cur: int, mx: int, setter: Callable, node_name: String) -> void:
+	scroll_hit(stage, b, knob_len, vertical, cur, mx, setter, node_name)
+
+
+## Gemeinsam für alle Original-Bildschirme (U-1/U-2): Bedienfläche „Scroll_<node_name>“ über der Leiste b in parent.
+static func scroll_hit(parent: Node, b: Rect2, knob_len: float, vertical: bool, cur: int, mx: int, setter: Callable,
+		node_name: String) -> void:
+	if mx <= 0 or not setter.is_valid():
+		return
+	var c := Control.new()
+	c.name = ("Scroll_" + node_name).validate_node_name()
+	c.position = b.position
+	c.size = b.size
+	c.mouse_filter = Control.MOUSE_FILTER_STOP
+	c.gui_input.connect(func(ev: InputEvent):
+		var want := cur
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			want = cur + (1 if ev.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1)
+		elif (ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT) \
+				or (ev is InputEventMouseMotion and ev.button_mask & MOUSE_BUTTON_MASK_LEFT):
+			var along: float = ev.position.y if vertical else ev.position.x
+			var span: float = (b.size.y if vertical else b.size.x) - knob_len
+			want = roundi(clampf((along - knob_len * 0.5) / maxf(span, 1.0), 0.0, 1.0) * mx)
+		else:
+			return
+		want = clampi(want, 0, mx)
+		if want != cur:
+			setter.call(want))
+	parent.add_child(c)
 
 
 ## Werteleisten (panel02): col 2 = Frames der Teamauswahl, col 3 = Inventar/Mehrspieler
@@ -411,8 +447,14 @@ func _equip_panel(inv: Dictionary, w: float, over: bool) -> void:
 	hit(rect("item00").merge(rect("item07")), func(_d: bool): pass, "InvArea")     # Ablagefläche Taschen/Rucksack
 	_column(cols[0], POCKETS, pocket_ofs)
 	_column(cols[1], PACK, pack_ofs)
-	_scrollbar_v("scroll13", "normal13", "sliderbase12", float(pocket_ofs), float(maxi((cols[0] as Array).size() - 4, 0)))
-	_scrollbar_v("scroll14", "normal14", "sliderbase13", float(pack_ofs), float(maxi((cols[1] as Array).size() - 4, 0)))
+	_scrollbar_v("scroll13", "normal13", "sliderbase12", float(pocket_ofs), float(maxi((cols[0] as Array).size() - 4, 0)),
+		func(v: int):
+			pocket_ofs = v
+			show_equipment())
+	_scrollbar_v("scroll14", "normal14", "sliderbase13", float(pack_ofs), float(maxi((cols[1] as Array).size() - 4, 0)),
+		func(v: int):
+			pack_ofs = v
+			show_equipment())
 	orig_button("barrow up23", "", func():
 		pocket_ofs -= 1
 		show_equipment(), pocket_ofs > 0, "PocketsUp")
@@ -579,7 +621,10 @@ func _store_list() -> void:
 		var tr := Rect2(info0.position + dy + Vector2(4, 0), Vector2(info0.size.x - 4, row_h - 2))
 		label(tr, "\n".join(lines), 12, INK, HORIZONTAL_ALIGNMENT_LEFT, VERTICAL_ALIGNMENT_TOP, true)
 		hit(tr, func(dbl: bool): _store_click(id, dbl), "StoreText%d" % id, true)
-	_scrollbar_v("scroll01", "normal10", "sliderbase01", float(store_ofs), float(maxi(rows.size() - visible, 0)))
+	_scrollbar_v("scroll01", "normal10", "sliderbase01", float(store_ofs), float(maxi(rows.size() - visible, 0)),
+		func(v: int):
+			store_ofs = v
+			show_equipment())
 	orig_button("barrow up01", "", func():
 		store_ofs -= 1
 		show_equipment(), store_ofs > 0, "StoreUp")

@@ -62,6 +62,15 @@ func fire(key: String) -> bool:
 		events.clear()
 		events.append(key)
 		return true
+	# ARC-1 [B]: OnAlarmDone 0x41DA80, OnCutscene 0x41D9B0, OnCutsceneDone 0x41DAE0 löschen das Ende-Kennzeichen ebenso und
+	# laufen – das Skript führt danach wieder ganz (Whenever, neuer OnAlarm); OnAlarm/OnUse/OnSignal bleiben nach EndScript stumm
+	if terminated and not death_revived and code.handlers.has(key) and EnemyBrain.arc1_on() \
+			and (key == "ONALARMDONE" or key.begins_with("ONCUTSCENE:") or key.begins_with("ONCUTSCENEDONE:")):
+		terminated = false
+		ended = false
+		events.clear()
+		events.append(key)
+		return true
 	if terminated or (death_revived and key != "ONDEATH"):
 		return false
 	if key.begins_with("ONSIGNAL:") and (signals_disabled or disabled_signal_ids.has(int(key.substr(9)))):
@@ -284,6 +293,8 @@ func _call(fname: String, args: Array) -> void:
 			events.clear()
 			stack.clear()
 			atomic = false
+			if rt != null and rt.has_method("on_end_script"):
+				rt.on_end_script(self)
 			return
 		"SETWHENEVER":
 			if args.size() >= 2 and args[0][0] == "var":

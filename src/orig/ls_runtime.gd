@@ -543,6 +543,9 @@ func call_api(vm: LsVM, fname: String, args: Array):
 			var be := _brain(vm)
 			if be:
 				be.events_enabled = LsVM._truthy(vm.value(args[0])) if args.size() > 0 else true
+				# ARC-4 [B] 0x58F5F0 → 0x5A7FA0: (True) meldet die Figur wieder für Reize an, auch suspendiert
+				if be.events_enabled:
+					be.stimuli_registered = true
 			return null
 		"HUMAN_MOVETOALARM":
 			# zum Ort des Alarmreizes laufen (Gangart wie gesetzt, meist HUMAN_SetMODE_Run)
@@ -764,6 +767,8 @@ func call_api(vm: LsVM, fname: String, args: Array):
 			var b3 := _brain(vm)
 			if b3:
 				b3.suspended = LsVM._truthy(vm.value(args[0]))
+				if b3.suspended:
+					b3.stimuli_registered = false   # ARC-4 [B] 0x5A7F50: Suspend meldet die Figur von den Reizen ab
 			return null
 		"HUMAN_MOVE", "HUMAN_MOVETOFRAME":
 			var b4 := _brain(vm)
@@ -850,7 +855,7 @@ func call_api(vm: LsVM, fname: String, args: Array):
 			if b10 and LsVM._truthy(vm.value(args[0])):
 				mission.raise_alarm(_pos(vm.me), vm.me)
 			elif b10:
-				b10.calm_down()
+				b10.calm_down(not EnemyBrain.arc1_on())   # ARC-5 [B]: einziger Auslöser von OnAlarmDone ist die Rückgabe der KI (0x590724)
 			return null
 		"HUMAN_KILL", "HUMAN_KILLEX":
 			# 0.11.9 [B] (docs/GAP_REA_2026-10-31.md §D): HUMAN_Kill(Ex) ist KEIN Angriffsauftrag, sondern tötet den Menschen
@@ -1317,7 +1322,10 @@ func call_api(vm: LsVM, fname: String, args: Array):
 			# „prave nastoupil“ (eingestiegen) bei 1, „prave vystoupil“ (ausgestiegen) bei 0 [B]
 			var enter := LsVM._truthy(vm.value(args[1])) if args.size() > 1 else true
 			var seat := int(vm.value(args[2])) if args.size() > 2 else -1
-			return _board(vm, _str(vm.value(args[0])) if args.size() > 0 and enter else "", seat)
+			var bname := _str(vm.value(args[0])) if args.size() > 0 else ""
+			if bname == "" and enter and EnemyBrain.arc1_on():
+				return null   # A1-2 [E]: leerer Name + einsteigen (ARCTIC1 Kulometcik OnAlarmDone), Bedeutung offen – nicht absitzen
+			return _board(vm, bname if enter else "", seat)
 		"HUMAN_DRIVE":
 			var sd := _soldier(vm)
 			var veh := sd.vehicle as Vehicle if sd else null
@@ -2617,6 +2625,15 @@ static func weather_quality_factor() -> float:
 
 
 ## Engine-Ereignisse an das Skript des Akteurs weiterreichen.
+## ARC-1/ARC-4 [B] 0x41984A–0x41985E: EndScript eines Menschen hebt Suspend auf und meldet die Reize wieder an
+## (die Übergabe an die eigene KI 0x58F680 bleibt beim bisherigen Weg über HUMAN_SETAIMODE_*)
+func on_end_script(vm: LsVM) -> void:
+	var b := _brain(vm)
+	if b and EnemyBrain.arc1_on():
+		b.suspended = false
+		b.stimuli_registered = true
+
+
 func notify(n: Node, key: String) -> void:
 	var vm: LsVM = vm_of.get(n)
 	if vm:
@@ -2629,7 +2646,7 @@ func notify(n: Node, key: String) -> void:
 const SAVE_VERSION := 1
 const BRAIN_SCRIPT_PROPS := ["ai_mode", "script_control", "zombie_mode", "suspended", "script_alarm_enabled",
 	"script_stance", "script_move_mode", "alarm_mask", "events_enabled", "last_alarm_type", "wait_for_player",
-	"wait_stop_dist", "wait_resume_dist", "home_pos", "home_yaw", "stationary", "enabled", "look_around"]
+	"wait_stop_dist", "wait_resume_dist", "home_pos", "home_yaw", "stationary", "enabled", "look_around", "stimuli_registered"]
 const DOG_PROPS := ["suspended", "aggressive", "run_mode", "sight_range", "hear_range", "health", "alarmed",
 	"attacking", "attack_any", "move_target", "lying", "owner_frame"]
 var _rev := {}     ## Spielstand: Node -> ["$a"|"$w", Name] (nur während save_state)

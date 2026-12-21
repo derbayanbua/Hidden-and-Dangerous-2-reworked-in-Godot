@@ -15,14 +15,15 @@ func _shot(cam: Camera3D, name: String, pos: Vector3, target: Vector3, fov := 65
 	if pos.distance_to(target) > 0.01:
 		cam.look_at(target, Vector3.UP if absf((target - pos).normalized().y) < 0.98 else Vector3.FORWARD)
 	cam.fov = fov
-	for i in 20:
+	var t0 := Time.get_ticks_msec()
+	for i in 6:   # je Bild ~3,5 s auf WARP; 20 Bilder sprengten mit ~45 Aufnahmen das 900-s-Limit
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()
 	var path := ProjectSettings.globalize_path("res://test_output/%s.png" % name)
 	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
 	var ok := img.save_png(path) == OK
-	print("SHOT ", path, " ", ok)
+	print("SHOT ", path, " ", ok, " %.1f s" % ((Time.get_ticks_msec() - t0) / 1000.0))
 	# Prüfhilfe: --probe=<bild>:x,y;x,y (Pixel im 1280×720-Bild) → Physiktreffer und sichtbare Knoten auf dem Strahl
 	var pr := String(Game.cli.get("probe", ""))
 	if pr.begins_with(name.get_file() + ":"):
@@ -52,8 +53,11 @@ func _run() -> void:
 	while m == null:
 		await get_tree().process_frame
 		m = Game.current_mission()
+	# Navmesh-Abschluss läuft in Zeitscheiben je Bild; mit 3D-Rendering (WARP, ganze Burg + Wald) dauerte das > 900 s
+	get_viewport().disable_3d = true
 	while not m.nav_ready:
 		await get_tree().create_timer(0.2).timeout
+	get_viewport().disable_3d = false
 	if m.hud:
 		m.hud.visible = false
 	for s in m.squad.members if m.squad else []:

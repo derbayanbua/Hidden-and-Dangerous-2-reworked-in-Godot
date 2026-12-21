@@ -132,13 +132,16 @@ func _run() -> void:
 	isolate_enemies([])   # Wachen ruhigstellen, damit kein Alarm den Ablauf ändert
 	var rb := rebel.get_node("EnemyBrain") as EnemyBrain
 	var rpos := rebel.global_position
-	# Annäherung auf 25 m: Sygurd winkt ("Hier!")
-	hale.global_position = rpos + Vector3(0, 1.0, 25)
+	# Annäherung auf 25 m: Sygurd winkt ("Hier!"). Auf Boden stellen: 25 m südlich liegt keine Kollision – die Figur fiel
+	# durch die Welt und stirbt seit DH2-T2c V-2 an der Untergrenze, statt vom nächsten Versetzen aufgefangen zu werden.
+	hale.global_position = _ground_near(hale, rpos, [Vector3(0, 0, 25), Vector3(25, 0, 0), Vector3(-25, 0, 0), Vector3(0, 0, -25)])
+	hale.velocity = Vector3.ZERO
 	await seconds(6.0)
 	var waved := said.any(func(t): return t == rt.text(1990241))
 	check(waved, "Sygurd ruft bei Annäherung (Original-Dialog 01990241)", rt.text(1990241))
 	# Auf 4 m heran: Begrüßung (01990213–16)
 	hale.global_position = rebel.global_position + Vector3(0, 1.0, 3.5)
+	hale.velocity = Vector3.ZERO
 	await seconds(12.0)
 	check(said.any(func(t): return t == rt.text(1990214)), "Begrüßungsdialog: " + rt.text(1990214))
 	# 10 s beobachten: welche Clips spielt Sygurd, während er sich bewegt? Seit BodyAnim (18.10.2026) sind das die
@@ -194,3 +197,14 @@ func _run() -> void:
 	print("Untertitel: ", said)
 	print("Befehle ausgeführt: ", rt.calls.size(), " verschiedene; nicht umgesetzt: ", rt.unimplemented, "; stumm: ", rt.stubbed)
 	_finish()
+
+
+## Erster Versatz um p mit Boden (Ebene 1) unter sich; Lage 0,3 m über dem Boden (sonst p + Versatz + 1 m wie bisher)
+func _ground_near(s: Node3D, p: Vector3, offsets: Array) -> Vector3:
+	var space := s.get_world_3d().direct_space_state
+	for o in offsets:
+		var q := p + (o as Vector3)
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(q + Vector3.UP * 30.0, q + Vector3.DOWN * 30.0, 1))
+		if not hit.is_empty():
+			return (hit.position as Vector3) + Vector3.UP * 0.3
+	return p + (offsets[0] as Vector3) + Vector3.UP

@@ -387,6 +387,7 @@ func _test_ai_gunner(v: Vehicle, idx: int, label: String) -> void:
 	gb.enabled = true
 	gb.suspended = false
 	gb.script_control = false
+	gb.alarm_mask |= EnemyBrain.AL_SEE   # DH2-AFa: Sicht-Sperre aus dem Originalskript hält Bordschützen still
 	var per: Perception = g.get_node("Perception")
 	per.set_physics_process(true)
 	var fwd := v.turret_dir(idx)

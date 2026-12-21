@@ -48,6 +48,7 @@ var runtime: Node                 ## LsRuntime, falls die Mission Originalskript
 var script_control := false       ## HUMAN_SETAIMODE_Zombie: nur Skript, keine eigene Taktik
 var zombie_mode := false          ## B-021: Original-Modus 0x400 (Zombie): Leine min(Sicht/3; 25) m, Suche 7–12 s
 var suspended := false            ## HUMAN_Suspend(true)
+var stimuli_registered := true    ## ARC-4: für Reize angemeldet (Suspend ab, SETEVENTS(True)/EndScript an)
 var script_alarm_enabled := true  ## SetAlarmType(…, true/false)
 var script_stance := -1
 var script_move_mode: int = Soldier.MoveMode.WALK
@@ -218,12 +219,18 @@ func _mounted_gun() -> bool:
 	return soldier.mounted != null or (soldier.vehicle != null and soldier.seat_index > 0)
 
 
+## Mindestens ein Schuss: Stellung/Bordwaffe (0.12.1) und – AF-4 [E] – Handwaffe auf einen Frame (AF3a_18 Warnschüsse
+## HUMAN_Attack(look_alarm, 200): 0,2 s endeten vor dem Ausrichten, es fiel kein Schuss)
+func _min_shot() -> bool:
+	return _mounted_gun() or (afa_on() and is_instance_valid(_ill_target) and not (_ill_target is Soldier))
+
+
 func script_ill_fire(t: Node3D, seconds: float) -> void:
 	_ill_target = t
 	_ill_fire_t = maxf(seconds, 0.1)
 	_ill_over = 0.0
 	var w0 := soldier.current_weapon()
-	_ill_ammo0 = w0.total_ammo() if w0 and _mounted_gun() else 0
+	_ill_ammo0 = w0.total_ammo() if w0 and _min_shot() else 0
 	stop_moving()
 	# B-051 [B]: nur echte IllFire-Aufträge (Controller +0xB4) – Geschosse fliegen durch Akteure (Ballistics.pass_actors)
 	soldier.set_meta("illfire_shots", attack_illfire)
@@ -237,7 +244,7 @@ func _ill_fire_tick(delta: float) -> void:
 	_ill_fire_t -= delta
 	# 0.12.1 [E]: Stellungs-/Bordschütze schießt mindestens einmal (NORMANDY x_n1_n43–47 HUMAN_Attack(shoot, 300): 300 ms
 	# endeten vor Ausrichten + erstem Schuss → Flak blieb stumm); höchstens 3 s Nachlauf
-	if _ill_fire_t <= 0.0 and _ill_over < 3.0 and _ill_ammo0 > 0 and is_instance_valid(_ill_target) and _mounted_gun() \
+	if _ill_fire_t <= 0.0 and _ill_over < 3.0 and _ill_ammo0 > 0 and is_instance_valid(_ill_target) and _min_shot() \
 			and soldier.current_weapon() and soldier.current_weapon().total_ammo() >= _ill_ammo0:
 		_ill_over += delta
 		_ill_fire_t = 0.0001
@@ -311,6 +318,7 @@ func script_attack_order(t: Node3D, seconds: float, illfire: bool) -> void:
 		_ill_fire_t = 0.0
 		script_attack(s)
 		orig_fsm = null      # frischer Automat (Zustand 0) mit diesem Ziel
+		orig_fight = null
 		return
 	_attack_target = null
 	attack_left = 0.0
@@ -357,18 +365,65 @@ func leave_script_control() -> void:
 ## min(Sichtweite/2, 50) m; dritter Modus (0x400, 0x547BF0) min(Sichtweite/3, 25) m. Deutung „Leine um den Posten“ [P].
 ## B-021: der dritte Modus 0x400 ist HUMAN_SETAIMODE_Zombie – Skriptdispatcher 0x421C00, Opcode 0xCF (Namenstabelle
 ## 0x835F40) → 0x4225D3 push 0x400 → 0x5AF3F0 → 0x558400 → 0x547BF0 [B]. Opcode 0xCD Aggressive = 0x100, 0xCE Defensive = 0x200.
+## G-17 (0.13): Postenradius Gehirn+0x194 und Alarmweite +0x1A4 sind zwei Größen [B, GAP_SPEC_gefecht_0.13 Gegenprüfung].
+## Postenradius defensiv rand·10 + 20 m (0x547AF0), Zombie rand·5 + 7 m (0x547C06), aggressiv unbegrenzt – je Figur einmal
+## gewürfelt; er begrenzt Postenpunkte/-deckung und damit die Suche. Mit `--orig_fight=0` gilt die alte Leine min(Sicht/2; 50)
+## bzw. min(Sicht/3; 25) (Stand 0.12.10).
 func leash_radius() -> float:
 	# nur Originalmissionen (LsRuntime); eigene Übungseinsätze und MP-Bots behalten ihr bisheriges Verhalten
 	if not _orig_rules():
 		return INF
 	if sniper_enabled:
 		return sniper_range
+	if orig_fight_on():
+		if zombie_mode:
+			return post_radius_zombie
+		return INF if ai_mode == Mode.AGGRESSIVE else post_radius_def
 	var sight :=float(soldier.get_meta("orig_params", {}).get("sight_range", _base_sight))
 	if zombie_mode:
 		return minf(sight / 3.0, 25.0)
 	if ai_mode == Mode.AGGRESSIVE:
 		return INF
 	return minf(sight * 0.5, 50.0)
+
+
+var post_radius_def := randf() * 10.0 + 20.0
+var post_radius_zombie := randf() * 5.0 + 7.0
+var alert_ms := 0.0                ## Alarmzeit A (Gehirn+0x1A8): Feuerfenster der Wache, OrigFight
+var orig_fight: OrigFight          ## Gefecht 0x548840 (Wache/Angriff), nur bei Feind in Sicht
+
+
+## Alarmweite +0x1A4 [B]: defensiv max(Sicht/2; 50) m, Zombie max(Sicht/3; 25) m [B Disassemblat 0x547C2B], aggressiv
+## unbegrenzt. Wirkt nur in der Laderegel des Feuerfensters (0x547DAA).
+func alert_range() -> float:
+	var sight := float(soldier.get_meta("orig_params", {}).get("sight_range", _base_sight))
+	if zombie_mode:
+		return maxf(sight / 3.0, 25.0)
+	if ai_mode == Mode.AGGRESSIVE:
+		return INF
+	return maxf(sight * 0.5, 50.0)
+
+
+## Gefecht nach 0x548840 (OrigFight) nur Originalmissionen offline; `--orig_fight=0` = Stand 0.12.10.
+func orig_fight_on() -> bool:
+	return _orig_rules() and String(Game.cli.get("orig_fight", "1")) != "0"
+
+
+## „Im Freien“ [E]: Original = eigener Sektor ist der Primärsektor der Szene (0x5AC4C0); Nachbau ohne Sektorbezug:
+## kein Dach bis 30 m über dem Kopf; unsichtbare Kartenrand-Deckel (BORDER) zählen nicht (wie SupportStrike._ray_open).
+func outdoors() -> bool:
+	var p := soldier.global_position + Vector3.UP * 1.0
+	var q := PhysicsRayQueryParameters3D.create(p, p + Vector3.UP * 30.0, 1)
+	var ex: Array[RID] = []
+	for _i in 4:
+		q.exclude = ex
+		var hit := soldier.get_world_3d().direct_space_state.intersect_ray(q)
+		if hit.is_empty():
+			return true
+		if not SupportStrike.is_border(hit.get("collider")):
+			return false
+		ex.append(hit["rid"])
+	return false
 
 
 ## Original-KI-Regeln (Leine, Suchzeit, Wahrnehmungsformel, Granatbedingung) nur für Originalmissionen offline.
@@ -513,9 +568,65 @@ func _leash_clamp(p: Vector3) -> Vector3:
 	return Vector3(home_pos.x + d.x, p.y, home_pos.z + d.y)
 
 
-func calm_down() -> void:
+## report = false (Skript HUMAN_SetAlarm(False), ARC-5): ohne OnAlarmDone, Alarm nur freigeben
+func calm_down(report := true) -> void:
 	alert_level = 0.0
+	if not report:
+		_alarm_notified = false
 	set_state(_calm_state())
+
+
+## Alarmende an das Skript (Rückgabe der KI). ARC-6 [B] 0x547D80 → 0x5A64F0(100): Moral +100, gedeckelt (Deckel 100 [E]);
+## nur Originalmissionen offline wie die übrige Moralregel.
+func _alarm_done() -> void:
+	_alarm_notified = false
+	if _orig_rules() and arc1_on():
+		morale = maxf(morale, minf(morale + 100.0, 100.0))
+	_notify_script("ONALARMDONE")
+
+
+## ARC-4 [B]: Suspend meldet die Figur von den Reizen ab (0x5A7F50), HUMAN_SETEVENTS(True) wieder an (0x5A7FA0), auch
+## suspendiert. Angemeldet geht ein Reiz nur als OnAlarm an das Skript; die eingefrorene KI handelt nicht selbst.
+## Treffer gehen auch ohne Anmeldung durch (`_hit_alarm`, 0x590400 [B]).
+func _suspended_stimulus(type: int, pos: Vector3) -> void:
+	if (stimuli_registered or _hit_alarm(type)) and arc1_on():
+		_script_alarm(type, pos)
+
+
+## [B] Treffer = Gehirn-vtable 0x811500 +0xBC (0x590400): setzt Alarmart 0x40 (= AL_HURT), Alarmort und OnAlarm (0x41DA20)
+## direkt aus dem Schaden – ohne Reizanmeldung und ohne Prüfung von Bit 0x40000000 (SETEVENTS). Nur die Alarmart-Sperre gilt.
+func _hit_alarm(type: int) -> bool:
+	return type == AL_HURT and _orig_rules() and noa_on()
+
+
+## ARC1 (ARC-1/4/5/6, A1-2) an; `--arc1=0` = Stand davor (nur Vergleichsläufe)
+static func arc1_on() -> bool:
+	return String(Game.cli.get("arc1", "1")) != "0"
+
+
+## DH2-AFa (AF-4, AF-7) an; `--afa=0` = Stand davor (nur Vergleichsläufe)
+static func afa_on() -> bool:
+	return String(Game.cli.get("afa", "1")) != "0"
+
+
+## DH2-NO2a (NO2-2/3/4/5) an; `--no2a=0` = Stand davor (nur Vergleichsläufe)
+static func no2a_on() -> bool:
+	return String(Game.cli.get("no2a", "1")) != "0"
+
+
+## DH2-NOa (NO-3) an; `--noa=0` = Stand davor (nur Vergleichsläufe)
+static func noa_on() -> bool:
+	return String(Game.cli.get("noa", "1")) != "0"
+
+
+## NO-3: wach, aber HUMAN_SETEVENTS(false) nie zurückgenommen (NORMANDY N24/N25 im Blutbad: Whenever player →
+## Suspend(false) ohne SETEVENTS(true)) → keine Reize, kein OnAlarm, keine Übergabe an die KI (ARC-7).
+## SETEVENTS(false) 0x58F5D0 setzt Gehirn+0x50 Bit 0x40000000; Suspend(false) 0x5AF570 meldet wieder an (0x5A7FA0), das Bit
+## bleibt. Je Weg: Sicht [B] 0x570280 (Bit 0x40000800 → unsichtbar); Gehör/Schüsse/Zuruf [B] 0x5A54E4 (vor jedem Aufruf des
+## Alarmsetzers 0x5900E0 = vtable +0xB0, der selbst kein Bit prüft); Leiche [P] (über Sicht); Treffer offen [B] → `_hit_alarm`.
+## Nicht an stimuli_registered: ARCTIC1 r_arc1a_walker1 wird nur per Suspend(false) geweckt und braucht seine Reize.
+func _unregistered() -> bool:
+	return not events_enabled and state != State.COMBAT and _orig_rules() and noa_on()
 
 
 func _notify_script(key: String) -> void:
@@ -575,7 +686,13 @@ func setup(s: Soldier) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if not enabled or soldier == null or not soldier.alive:
+	if soldier == null:
+		return
+	if not enabled or not soldier.alive:
+		# DH2-T2c V-1 [E]: keine stehengebliebene Laufabsicht/kein Abzug, wie im Suspend-Pfad (B-020) – sonst läuft die Figur
+		# mit der letzten Absicht weiter (a1 walker_guard_2: Gehirnwerte eingefroren, Fußmarsch ~400 m bis aus der Welt)
+		soldier.move_input = Vector3.ZERO
+		soldier.trigger = false
 		return
 	if perception:
 		perception.orig_formula = _orig_rules() or Perception.orig_everywhere()   # B-021; G-004 Option: Wahrnehmungsformel des Originals nur in Originalmissionen offline
@@ -588,6 +705,11 @@ func _physics_process(delta: float) -> void:
 		# als „ruhender“ Akteur geradeaus weiter, den Hang hinunter und aus der Karte.
 		soldier.move_input = Vector3.ZERO
 		soldier.trigger = false
+		# DH2-NO2-2 [E]: Feuerauftrag im Schlaf verfällt sofort (NORMANDY2 Ally_1 → Sniper_3 Signal 15 → IllFire) – Skript
+		# wartet nicht bis zum Zeitlimit, nach dem Wecken wird nichts nachgeschossen. Zustellung im Original offen [?].
+		if no2a_on():
+			_ill_fire_t = 0.0
+			attack_left = 0.0
 		return
 	_surrender_check -= delta
 	if _surrender_check <= 0.0:
@@ -599,8 +721,7 @@ func _physics_process(delta: float) -> void:
 	if _script_alarm_t > 0.0:
 		_script_alarm_t -= delta
 		if _script_alarm_t <= 0.0 and _alarm_notified and script_control:
-			_alarm_notified = false
-			_notify_script("ONALARMDONE")
+			_alarm_done()
 	if attack_left > 0.0:
 		attack_left -= delta
 	if _ill_fire_t > 0.0:
@@ -635,7 +756,8 @@ func _physics_process(delta: float) -> void:
 		State.SEARCH: _search(delta)
 	if stationary and state != State.GUARD:
 		stop_moving()
-	update_movement(delta, state != State.COMBAT or (orig_fsm != null and orig_fsm.face_move))
+	update_movement(delta, state != State.COMBAT or (orig_fight.face_move if orig_fight != null
+		else (orig_fsm != null and orig_fsm.face_move)))
 
 
 var _lod_acc := 0.0
@@ -670,18 +792,17 @@ func set_state(s: int) -> void:
 	if s == State.COMBAT:
 		_script_alarm(_stimulus, target.global_position if is_instance_valid(target) else soldier.global_position)
 	elif (s == State.GUARD or s == State.PATROL) and _alarm_notified:
-		_alarm_notified = false
-		_notify_script("ONALARMDONE")
+		_alarm_done()
 	# Original-Missionsmusik: Action, solange mindestens ein Gegner im Kampf ist (hd2.exe 0x5832F0 -> 0x69E920)
 	OrigAudio.set_combat(self, s == State.COMBAT)
-	# Gegner-Rufe (speech.set Sätze „Enemy G #1–#4“, deutsche Aufnahmen 9000xxxx); Zuordnung der Ereignisse
-	# zu den KI-Zuständen nach den Satznamen (speech.txt) – Auslösezeitpunkte = Annahme
+	# Gegner-Rufe (speech.set Sätze „Enemy G #1–#4“, deutsche Aufnahmen 9000xxxx). Original 0x5482F0 [B]: nur 121/118/122
+	# mit Sperre 10/8/5 s; 119/120/123 haben dort keinen Aufrufer -> nur mit --enemy_calls=old. Auslösezeitpunkte [P]
 	if soldier and soldier.alive:
 		if s == State.INVESTIGATE and state != State.COMBAT:
-			OrigAudio.speak_event(soldier, OrigAudio.EV_E_SUSPICIOUS, 4.0)
-		elif (s == State.GUARD or s == State.PATROL) and state == State.INVESTIGATE:
+			OrigAudio.speak_event(soldier, OrigAudio.EV_E_SUSPICIOUS, 5.0)
+		elif (s == State.GUARD or s == State.PATROL) and state == State.INVESTIGATE and old_enemy_calls():
 			OrigAudio.speak_event(soldier, OrigAudio.EV_E_NOTHING, 4.0)
-		elif (s == State.GUARD or s == State.PATROL) and state == State.SEARCH:
+		elif (s == State.GUARD or s == State.PATROL) and state == State.SEARCH and old_enemy_calls():
 			OrigAudio.speak_event(soldier, OrigAudio.EV_E_CANCEL, 4.0)
 	state = s
 	if s != State.GUARD and s != State.PATROL:
@@ -698,12 +819,15 @@ func set_state(s: int) -> void:
 	if s != State.COMBAT:
 		cease_fire()
 	orig_fsm = null    # AP-3: Automat startet bei jedem Kampfeintritt neu (Zustand 0)
+	orig_fight = null
 
 
 # --- Zustände ----------------------------------------------------------------
 
 func _guard(delta: float) -> void:
-	soldier.stance_request = Soldier.Stance.STAND
+	# ARC-3/NO2-4 (nur Haltung): Skript-Hocken bleibt in Originalmissionen auch in Ruhe/nach dem Alarm (DeAlarm-Punkte)
+	var crouch := _orig_rules() and no2a_on() and script_stance == Soldier.Stance.CROUCH
+	soldier.stance_request = Soldier.Stance.CROUCH if crouch else Soldier.Stance.STAND
 	if distance_to(home_pos) > 1.5:
 		move_to(home_pos, Soldier.MoveMode.WALK)
 		return
@@ -813,7 +937,7 @@ func _combat(delta: float) -> void:
 		_no_los_time = 0.0
 	else:
 		_no_los_time += delta
-	if (target == null or not target.alive) and not (orig_fsm != null and _orig_rules()):
+	if (target == null or not target.alive) and not ((orig_fsm != null or orig_fight != null) and _orig_rules()):
 		target = null
 		set_state(State.SEARCH)
 		return
@@ -822,11 +946,12 @@ func _combat(delta: float) -> void:
 		return
 	var tpos: Vector3 = perception.last_known.get(target, target.global_position)
 	var threat_eye := tpos + Vector3.UP * 1.5
-	# Kampfrufe: „Get Him! / He's Here!“ (Ereignis 119) bei Sicht, unbewaffnet „I Don't Have A Gun“ (114);
+	# Kampfrufe bei Sicht: unbewaffnet „I Don't Have A Gun“ (114); „Get Him!“ (119, ohne Original-Aufrufer) nur alt.
 	# Abstand 8–14 s je Sprecher = Annahme
 	if visible and _state_time > 2.0:
 		var armed := soldier.current_weapon() != null and soldier.current_weapon().data.action != WeaponData.Action.MELEE
-		OrigAudio.speak_event(soldier, OrigAudio.EV_E_ATTACK if armed else OrigAudio.EV_E_NO_WEAPON, randf_range(8.0, 14.0))
+		if not armed or old_enemy_calls():
+			OrigAudio.speak_event(soldier, OrigAudio.EV_E_ATTACK if armed else OrigAudio.EV_E_NO_WEAPON, randf_range(8.0, 14.0))
 
 	# Granate: Ziel hält sich hinter Deckung auf (Original: ATTACK_THROW_GRENADE).
 	# Vor der Deckungslogik, damit auch auf dem Weg in Deckung geworfen wird.
@@ -835,6 +960,8 @@ func _combat(delta: float) -> void:
 	var gpos := Vector3.INF
 	if _orig_rules() and OrigCombatFsm.ai_orig2():
 		gpos = _orig_grenade_target(delta)      # 0x5584B0 [B]
+		if orig_fight_on() and alert_ms <= 0.0 and ai_mode != Mode.AGGRESSIVE:
+			gpos = Vector3.INF                  # 0.13: Granate nur bei Alarmzeit A ≠ 0 [B]
 	elif _no_los_time > 2.0 and _grenade_cd <= 0.0 and tdist > 8.0 and tdist < 32.0:
 		gpos = tpos
 	if gpos.is_finite() and not stationary:
@@ -992,12 +1119,27 @@ func _gren_block(why: String) -> bool:
 	return false
 
 
-## „Darf sich hinlegen“ 0x552200 [B]: Ziel = Spielerfigur, ≥ 20 m, |Δy|/d < sin 10°, kein Eigener < 2 m, freier Strahl
-## ab +0,15 m zum Ziel. Die Zustandsbedingung (nicht 0/2/6/7/9) entfällt: der Aufruf kommt nur aus der Feuerstellung.
+## „Darf sich hinlegen“ 0x552200 [B, G-18 0.13]: ≥ 20 m, |Δy|/d ≤ sin 10°, Waffe in der Hand, Waffenart nicht 0/2/6/7/9
+## (Tabelle 0x5525DC), kein Akteur in der Nähe (0x5AE890; Nachbau: eigene Leute < 2 m [P]), im Freien (eigener Sektor =
+## Primärsektor; Nachbau `outdoors` [E]), freier Strahl ab 0,5 m voraus, +0,15 m. Keine Bedingung „Ziel = Spielerfigur“
+## (0.12.10 hatte den Sektorvergleich so gedeutet; mit `--orig_fight=0` gilt dieser Stand weiter).
+const PRONE_KIND_OK := [false, true, false, true, true, true, false, false, true, false]   ## 0x5525DC, Arten > 9 erlaubt
+
+
+static func prone_kind_ok(kind: int) -> bool:
+	return kind > 9 or (kind >= 0 and PRONE_KIND_OK[kind])
+
+
 func prone_allowed(tpos: Vector3) -> bool:
 	var me := soldier.global_position
 	var d := me.distance_to(tpos)
-	if not (is_instance_valid(target) and target.is_player_controlled) or d < 20.0 or absf(tpos.y - me.y) >= 0.1736 * d:
+	if d < 20.0 or absf(tpos.y - me.y) > 0.173648 * d:
+		return false
+	if orig_fight_on():
+		var w := soldier.current_weapon()
+		if w == null or not prone_kind_ok(OrigFight.weapon_kind(w)) or not outdoors():
+			return false
+	elif not (is_instance_valid(target) and target.is_player_controlled):
 		return false
 	if not _friends_near(me, 2.0).is_empty():
 		return false
@@ -1016,7 +1158,19 @@ func _friends_near(p: Vector3, r: float) -> Array:
 
 
 ## AP-3: ein Schritt des Kampfautomaten 0x549AE0; Zustand 12 abgelaufen („Suche beendet“) → Ruhezustand.
+## 0.13: Feind in Sicht → Gefecht OrigFight (0x548840: Wache/Angriff); endet es ohne Feind in Sicht, sucht der Automat
+## 0x549AE0 ab der letzten Zielposition (start_search). `--orig_fight=0` = Stand 0.12.10 (nur 0x549AE0).
 func _orig_fsm_tick(delta: float) -> void:
+	if orig_fight_on() and (orig_fight != null or perception.best_target() != null):
+		if orig_fight == null:
+			orig_fight = OrigFight.new(self)
+			orig_fight.start()
+		if orig_fight.tick(delta):
+			return
+		var lp := orig_fight.target_pos
+		orig_fight = null
+		orig_fsm = OrigCombatFsm.new(self)
+		orig_fsm.start_search(lp if lp.is_finite() else soldier.global_position)
 	if orig_fsm == null:
 		orig_fsm = OrigCombatFsm.new(self)
 		orig_fsm.start(target if is_instance_valid(target) and target.alive else null)
@@ -1045,8 +1199,9 @@ func _search(delta: float) -> void:
 					move_to(p, Soldier.MoveMode.WALK)
 			else:
 				move_to(_leash_clamp(p), Soldier.MoveMode.WALK)
-	# Suchdauer: Originalmissionen defensiv 20–30 s (KI +0x194 = rand·10 + 20, 0x547AF0), Zombie 7–12 s
-	# (rand·5 + 7, 0x547BF0) [B Wert, P Deutung], sonst 40 s
+	# Suchdauer [E]: defensiv 20–30 s, Zombie 7–12 s, sonst 40 s. Die Zahlen gleichen KI +0x194 (rand·10 + 20 bzw. rand·5 + 7),
+	# das ist im Original aber der Postenradius in Metern, keine Zeit (docs/GAP_MISSIONEN_KI.md §5.1); Suchende im Original
+	# offen (Aufgabenende der Gegner-KI, Taktende 0x548259, nicht dekodiert). Wert bleibt.
 	if _search_limit < 0.0:
 		if _orig_rules() and zombie_mode:
 			_search_limit = randf_range(7.0, 12.0)
@@ -1177,7 +1332,7 @@ func _script_alarm(type: int, pos: Vector3) -> void:
 	if surrendered or captured:
 		return
 	alarm_pos = pos
-	if not script_alarm_enabled or not events_enabled or (alarm_mask & type) == 0:
+	if not script_alarm_enabled or not (events_enabled or _hit_alarm(type)) or (alarm_mask & type) == 0:
 		return
 	_script_alarm_t = SCRIPT_ALARM_HOLD
 	if _alarm_notified:
@@ -1191,7 +1346,14 @@ func _script_alarm(type: int, pos: Vector3) -> void:
 
 
 func _on_detected(t: Soldier) -> void:
-	if not soldier.alive or suspended or surrendered or captured:
+	if not soldier.alive or surrendered or captured:
+		return
+	if suspended:
+		if stimuli_registered and arc1_on():
+			target = t
+		_suspended_stimulus(AL_SEE, t.global_position)
+		return
+	if _unregistered():
 		return
 	if script_control:
 		# Zombie-Modus: das Skript entscheidet (OnAlarm), die KI greift nicht selbst ein
@@ -1209,12 +1371,16 @@ func _on_detected(t: Soldier) -> void:
 			alert_level = 1.0
 			_shout(t.global_position)
 		return
+	# ARC-7/NO2-4 [B] 0x5900E0: gesperrte Alarmart Sicht → kein OnAlarm, keine Übergabe an die KI, also kein Kampf
+	if _orig_rules() and no2a_on() and (alarm_mask & AL_SEE) == 0 and state != State.COMBAT:
+		return
 	target = t
 	_stimulus = AL_SEE
 	if state != State.COMBAT:
 		set_state(State.COMBAT)
 		alert_level = 1.0
-		perception.sight_range = maxf(_base_sight, 120.0)
+		if not (_orig_rules() and no2a_on()):      # ARC-2/NO2-3: Originalmissionen behalten die Skriptsicht (keine eigene Anhebung)
+			perception.sight_range = maxf(_base_sight, 120.0)
 		_shout(t.global_position)
 
 
@@ -1257,10 +1423,14 @@ func _alarm_type_of(kind: StringName, pos: Vector3, source: Node) -> int:
 
 
 func _on_heard(pos: Vector3, kind: StringName, source: Node) -> void:
-	if not soldier.alive or state == State.COMBAT or suspended or surrendered or captured:
+	if not soldier.alive or state == State.COMBAT or surrendered or captured:
 		return
 	var at := _alarm_type_of(kind, pos, source)
-	if _script_deaf(at):
+	if suspended:
+		if at != 0 and (at != AL_STEPS or (source is Soldier and (source as Soldier).team != soldier.team)):
+			_suspended_stimulus(at, pos)
+		return
+	if _script_deaf(at) or _unregistered():
 		return      # af1_finale2: Alarmart gesperrt, Skriptweg läuft (s. _script_deaf; Art 0 = eigene Schüsse → nur bei Maske 0)
 	if at != 0 and (at != AL_STEPS or (source is Soldier and (source as Soldier).team != soldier.team)):
 		_stimulus = at
@@ -1313,6 +1483,11 @@ func _on_corpse(c: Soldier) -> void:
 		return
 	if _script_deaf(AL_CORPSE):
 		return
+	if suspended:
+		_suspended_stimulus(AL_CORPSE, c.global_position)
+		return
+	if _unregistered():
+		return
 	_stimulus = AL_CORPSE
 	if script_control:
 		_script_alarm(AL_CORPSE, c.global_position)
@@ -1343,6 +1518,9 @@ func _on_damaged(_amount: float, _zone: StringName) -> void:
 	if a and is_instance_valid(a):
 		var same := a.team == soldier.team
 		_stimulus = AL_FRIENDLY if same else AL_HURT
+		if suspended and not script_control and arc1_on():
+			_suspended_stimulus(_stimulus, a.global_position)   # ARC-4
+			return
 		if script_control:
 			_script_alarm(_stimulus, a.global_position)
 		if same:
@@ -1367,17 +1545,23 @@ func _on_alarm(pos: Vector3, _by: Node) -> void:
 		return
 	# Original: OnAlarm -> Sichtweite 300, rennen
 	alert_level = 1.0
-	perception.sight_range = maxf(_base_sight, 150.0)
+	if not (_orig_rules() and no2a_on()):      # ARC-2/NO2-3
+		perception.sight_range = maxf(_base_sight, 150.0)
 	investigate_pos = pos
 	set_state(State.SEARCH)
 	_alarm_move(_leash_clamp(pos + Vector3(randf_range(-8, 8), 0, randf_range(-8, 8))))
+
+
+## K-3: alte Rufe 119/120/123 (ohne Original-Aufrufer) zuschalten: --enemy_calls=old
+static func old_enemy_calls() -> bool:
+	return String(Game.cli.get("enemy_calls", "")) == "old"
 
 
 func _shout(pos: Vector3) -> void:
 	if _shout_cooldown > 0.0:
 		return
 	_shout_cooldown = 6.0
-	OrigAudio.speak_event(soldier, OrigAudio.EV_E_SEE, 3.0)    # „I See Him / Enemy!“ (speech.set 121)
+	OrigAudio.speak_event(soldier, OrigAudio.EV_E_SEE, 10.0)    # „I See Him / Enemy!“ (121), Sperre 10 s (0x5482F0 [B])
 	Events.emit_noise(soldier.global_position, 35.0, soldier, soldier.team, &"alert")
 	# Feindkontakt im Gefecht löst nach kurzer Zeit den Gesamtalarm aus
 	get_tree().create_timer(6.0, false).timeout.connect(_alarm_if_still_fighting)
@@ -1386,7 +1570,7 @@ func _shout(pos: Vector3) -> void:
 ## Gegner hat sein Ziel getötet: Ruf „I Got Him / He's Dead“ (speech.set Ereignis 118)
 func _on_any_death(s: Node, attacker: Node) -> void:
 	if attacker == soldier and s != soldier and soldier.alive:
-		OrigAudio.speak_event(soldier, OrigAudio.EV_E_KILLED, 3.0)
+		OrigAudio.speak_event(soldier, OrigAudio.EV_E_KILLED, 8.0)    # Sperre 8 s (0x5482F0 [B])
 	# Todesschrei eines Kameraden in Hörweite (Alarmart 128); die Moral bleibt unverändert (Original, re_notes_ai §1)
 	if s is Soldier and s != soldier and soldier.alive and (s as Soldier).team == soldier.team:
 		var d := distance_to((s as Soldier).global_position)
@@ -1420,7 +1604,8 @@ func local_alarm(pos: Vector3) -> void:
 	if script_control:
 		_script_alarm(AL_SHOT, pos)    # wie bisher beim Skript-Alarm (Art 2) [E]
 	elif state != State.COMBAT and state != State.SEARCH and not _script_deaf(AL_SHOT):
-		perception.sight_range = maxf(_base_sight, 150.0)
+		if not (_orig_rules() and no2a_on()):  # ARC-2/NO2-3
+			perception.sight_range = maxf(_base_sight, 150.0)
 		investigate_pos = pos
 		set_state(State.SEARCH)
 		_alarm_move(_leash_clamp(pos))
@@ -1702,6 +1887,10 @@ func _mounted_tick(delta: float) -> void:
 	if t == null and is_instance_valid(target) and target.alive and perception.awareness.get(target, 0.0) >= 1.0 \
 			and perception.visible_now.get(target, false):
 		t = target
+	# AF-7 [B 0x5900E0, Wirkung im Fahrzeug E]: gesperrte Sicht-Alarmart gilt auch für Bordschützen/Stellungen (AF4 af3b_01:
+	# SetAlarmType(1023, false) bis Signal 21) – kein Kampfeintritt
+	if t and _orig_rules() and afa_on() and (alarm_mask & AL_SEE) == 0 and state != State.COMBAT:
+		t = null
 	if t and not script_control:
 		if state != State.COMBAT:
 			target = t

@@ -90,6 +90,15 @@ func build() -> void:
 		pl.name = "Player%d" % i
 		label(Rect2(area.position.x + 199, y, 75, ROW_H), str(int(p[2])), 13, INK, HORIZONTAL_ALIGNMENT_RIGHT)
 		label(Rect2(area.position.x + 279, y, 75, ROW_H), str(int(p[3])), 13, INK, HORIZONTAL_ALIGNMENT_RIGHT)
+	# U-2: Schieber normal09 (im Layout vorhanden, bisher nicht gezeichnet) + Rad/Klick/Ziehen zeilenweise
+	var mx := maxi(sorted_p.size() - _rows, 0)
+	if mx > 0:
+		var b := rect("sliderbase")
+		var k := rect("normal09")
+		draw_frame("normal09", Vector2(0, b.position.y + (b.size.y - k.size.y) * list_ofs / float(mx) - k.position.y))
+		SasScreen.scroll_hit(stage, b, k.size.y, true, list_ofs, mx, func(v: int):
+			list_ofs = v
+			build(), "Players")
 	orig_button("barrow up", "", _scroll.bind(-1), list_ofs > 0, "ListUp")
 	orig_button("barrow down", "", _scroll.bind(1), list_ofs + _rows < sorted_p.size(), "ListDown")
 	# Server-Info und Spielregeln

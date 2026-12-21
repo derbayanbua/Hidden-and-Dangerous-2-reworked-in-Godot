@@ -33,6 +33,10 @@ func _run() -> void:
 		await _run_aim(m, rt, c, space)
 		_finish()
 		return
+	if String(Game.cli.get("phase", "")) == "fight":
+		await _run_fight(m, rt, c, space)
+		_finish()
+		return
 	if String(Game.cli.get("phase", "")) == "ap6":
 		await _run_ap6(m, rt, c, space)
 		_finish()
@@ -55,8 +59,11 @@ func _run() -> void:
 	var w1 := rt.actors.get("WALKER_GUARD_1") as Soldier
 	var b1 := w1.get_node("EnemyBrain") as EnemyBrain
 	var sight := float(w1.get_meta("orig_params", {}).get("sight_range", 0))
-	check(b1.ai_mode == EnemyBrain.Mode.DEFENSIVE and is_equal_approx(b1.leash_radius(), minf(sight * 0.5, 50.0)),
-		"Defensiv: Aktionsradius min(Sicht/2, 50) m", "%.1f m bei Sicht %.0f" % [b1.leash_radius(), sight])
+	# G-17 (0.13): Postenradius rand·10 + 20 m, getrennt von der Alarmweite max(Sicht/2; 50) m
+	check(b1.ai_mode == EnemyBrain.Mode.DEFENSIVE and b1.leash_radius() >= 20.0 and b1.leash_radius() <= 30.0
+		and b1.leash_radius() == b1.post_radius_def and is_equal_approx(b1.alert_range(), maxf(sight * 0.5, 50.0)),
+		"Defensiv: Postenradius 20–30 m, Alarmweite max(Sicht/2, 50) m", "%.1f m / %.1f m bei Sicht %.0f" % [
+		b1.leash_radius(), b1.alert_range(), sight])
 	b1.ai_mode = EnemyBrain.Mode.AGGRESSIVE
 	check(b1.leash_radius() == INF, "Aggressiv: Aktionsradius unbegrenzt")
 	var h0 := w1.health
@@ -66,11 +73,14 @@ func _run() -> void:
 	w1.health = h0
 	check(not b1._in_leash(b1.home_pos + Vector3(60, 0, 0)) and b1._leash_clamp(b1.home_pos + Vector3(60, 0, 0)).distance_to(b1.home_pos) <= b1.leash_radius() + 0.01,
 		"Defensiv: Ziele außerhalb des Radius werden auf den Radius zurückgeholt")
-	# B-021: Zombie = Modus 0x400 (Opcode 0xCF): min(Sicht/3; 25) m
+	# B-021/G-17: Zombie = Modus 0x400 (Opcode 0xCF): Postenradius rand·5 + 7 m, Alarmweite max(Sicht/3; 25) m
 	b1.zombie_mode = true
-	check(is_equal_approx(b1.leash_radius(), minf(sight / 3.0, 25.0)), "Zombie (0x400): Aktionsradius min(Sicht/3, 25) m",
-		"%.1f m" % b1.leash_radius())
+	check(b1.leash_radius() >= 7.0 and b1.leash_radius() <= 12.0 and is_equal_approx(b1.alert_range(), maxf(sight / 3.0, 25.0)),
+		"Zombie (0x400): Postenradius 7–12 m, Alarmweite max(Sicht/3, 25) m", "%.1f m / %.1f m" % [b1.leash_radius(), b1.alert_range()])
 	b1.zombie_mode = false
+	Game.cli["orig_fight"] = "0"
+	check(is_equal_approx(b1.leash_radius(), minf(sight * 0.5, 50.0)), "--orig_fight=0: alte Leine min(Sicht/2, 50) m (0.12.10)")
+	Game.cli.erase("orig_fight")
 	# B-021: Wahrnehmungsformel 0x5A59E0 (Sichtbarkeitsweite) und Kegel ±50° (0x570280)
 	var per := w1.get_node("Perception") as Perception
 	var me := (get_tree().get_nodes_in_group("team_0")[0]) as Soldier
@@ -143,7 +153,380 @@ func _run() -> void:
 		if is_instance_valid(n) and (n as Node3D).global_position.y < (start[k] as Vector3).y - 5.0:
 			fell.append("%s %.1f→%.1f" % [k, (start[k] as Vector3).y, (n as Node3D).global_position.y])
 	check(fell.is_empty(), "Kein Akteur fällt durch die Welt", str(fell))
+
+	# 7) DH2-T2c: abgeschaltetes Gehirn hinterlässt keine Laufabsicht (V-1); unter Kartenminimum − 50 m stirbt die Figur (V-2)
+	var tg := rt.actors.get("TREEGUARD_2") as Soldier
+	var tb := tg.get_node("EnemyBrain") as EnemyBrain if tg else null
+	if tb and tg.alive:
+		tb.enabled = false
+		tg.move_input = Vector3(1, 0, 0)
+		tg.trigger = true
+		var t0 := tg.global_position
+		await seconds(1.0)
+		check(tg.move_input == Vector3.ZERO and not tg.trigger and tg.global_position.distance_to(t0) < 0.5,
+			"V-1: Gehirn aus → keine stehengebliebene Laufabsicht/kein Abzug", "Absicht %s, bewegt %.1f m" % [
+			tg.move_input, tg.global_position.distance_to(t0)])
+		tb.enabled = true
+	else:
+		check(false, "V-1: TreeGuard_2 vorhanden und lebend")
+	var low := rt.actors.get("TREEGUARD_3") as Soldier
+	check(is_finite(m.kill_floor_y) and m.kill_floor_y < c.global_position.y - Mission.KILL_FLOOR_DEPTH,
+		"V-2: Untergrenze aus der Kartengeometrie gesetzt", "kill_floor_y %.1f" % m.kill_floor_y)
+	if low and low.alive and is_finite(m.kill_floor_y):
+		var lp := low.global_position
+		low.global_position = Vector3(lp.x, m.kill_floor_y + 1.0, lp.z)
+		low.velocity = Vector3.ZERO
+		await seconds(0.3)
+		var above_ok := low.alive
+		low.global_position = Vector3(lp.x, m.kill_floor_y - 1.0, lp.z)
+		await seconds(0.3)
+		check(above_ok and not low.alive and String(low.get_meta("last_cause", "")) == "fall",
+			"V-2: unter Kartenminimum − 50 m stirbt die Figur wie bei einem Sturz", "über Grenze lebend %s, darunter lebend %s" % [
+			above_ok, low.alive])
+		var mate: Soldier = m.squad.members[1] if m.squad.members.size() > 1 else null
+		if mate:
+			var mp0 := mate.global_position
+			mate.global_position = Vector3(lp.x + 2.0, m.kill_floor_y - 1.0, lp.z)
+			await seconds(0.3)
+			check(mate.alive, "V4: Truppsoldat unter der Grenze lebt offline weiter (Grenze nur für Gegner)")
+			mate.global_position = mp0
+			mate.velocity = Vector3.ZERO
+	else:
+		check(false, "V-2: TreeGuard_3 vorhanden und lebend")
+	await _run_arc1(rt, c)
 	_finish()
+
+
+const SRC_ARC1 := """
+Integer x;
+x = 1;
+EndScript();
+OnAlarm() { x = 2; }
+OnUse() { x = 9; }
+OnAlarmDone() { x = 3; }
+OnCutsceneDone(4) { x = 5; }
+"""
+
+
+func _arc_x(vm: LsVM) -> int:
+	return int(vm.vars.get("X", vm.vars.get("x", 0)))
+
+
+## DH2-ARC1 (docs/GAP_MISSIONEN_KI.md §5.3): ARC-1 Stufe 1, ARC-4, ARC-5, ARC-6, A1-2
+func _run_arc1(rt: LsRuntime, c: Soldier) -> void:
+	var cc := LsCompiler.compile(SRC_ARC1, "arc1")
+	check(cc.ok(), "ARC-1: Testskript kompiliert", str(cc.errors))
+	var vm := LsVM.new(cc, null, rt)
+	vm.tick(0.0)
+	check(vm.terminated and _arc_x(vm) == 1, "ARC-1: EndScript beendet den Ablauf")
+	check(not vm.fire("ONALARM") and not vm.fire("ONUSE"), "ARC-1: OnAlarm/OnUse nach EndScript stumm (0x41DA20/0x41D960)")
+	check(vm.fire("ONALARMDONE"), "ARC-1: OnAlarmDone belebt das Skript (0x41DA80)")
+	vm.tick(0.016)
+	check(_arc_x(vm) == 3 and not vm.terminated and not vm.death_revived, "ARC-1: OnAlarmDone läuft, Skript führt wieder",
+		"x=%d" % _arc_x(vm))
+	var vc := LsVM.new(cc, null, rt)
+	vc.tick(0.0)
+	check(vc.fire("ONCUTSCENEDONE:4"), "ARC-1: OnCutsceneDone belebt das Skript (0x41DAE0)")
+	vc.tick(0.016)
+	check(_arc_x(vc) == 5, "ARC-1: OnCutsceneDone läuft", "x=%d" % _arc_x(vc))
+
+	var es := rt.actors.get("PLANE_GUARD_3") as Soldier
+	var eb := es.get_node("EnemyBrain") as EnemyBrain if es else null
+	if eb == null or not es.alive:
+		check(false, "ARC: Plane_guard_3 vorhanden und lebend")
+		return
+	var ve := LsVM.new(LsCompiler.new(), es, rt)
+	# ARC-4: Suspend meldet ab, SETEVENTS(True) meldet an; angemeldet geht ein Reiz als OnAlarm ans Skript
+	rt.call_api(ve, "HUMAN_SUSPEND", [["num", 1]])
+	eb._alarm_notified = false
+	eb.alarm_mask = 1023
+	eb.script_alarm_enabled = true
+	eb._on_heard(es.global_position + Vector3(5, 0, 0), &"gunshot", c)
+	check(eb.suspended and not eb.stimuli_registered and not eb._alarm_notified, "ARC-4: suspendiert ohne Anmeldung kein Alarm")
+	rt.call_api(ve, "HUMAN_SETEVENTS", [["num", 1]])
+	eb._on_heard(es.global_position + Vector3(5, 0, 0), &"gunshot", c)
+	check(eb.stimuli_registered and eb._alarm_notified and eb.last_alarm_type == EnemyBrain.AL_NEAR_SHOT
+		and eb.state != EnemyBrain.State.COMBAT, "ARC-4: nach SETEVENTS(True) OnAlarm auch suspendiert, KI bleibt ruhig",
+		"Art %d Zustand %s" % [eb.last_alarm_type, eb.state_name()])
+	eb.stimuli_registered = false
+	eb.suspended = true
+	ve._call("ENDSCRIPT", [])
+	check(not eb.suspended and eb.stimuli_registered, "ARC-4: EndScript hebt Suspend auf und meldet an (0x41984A)")
+	# ARC-6: Rückgabe der KI → Moral +100 (Deckel); ARC-5: Skript-SetAlarm(False) ohne OnAlarmDone, ohne Moral
+	eb.morale = 19.0
+	eb._alarm_notified = true
+	eb.state = EnemyBrain.State.COMBAT
+	eb.set_state(EnemyBrain.State.GUARD)
+	check(not eb._alarm_notified and is_equal_approx(eb.morale, 100.0), "ARC-6: Alarmende hebt die Moral um 100 (gedeckelt)",
+		"%.0f" % eb.morale)
+	eb.morale = 19.0
+	eb._alarm_notified = true
+	eb.state = EnemyBrain.State.COMBAT
+	rt.call_api(ve, "HUMAN_SETALARM", [["num", 0]])
+	check(not eb._alarm_notified and is_equal_approx(eb.morale, 19.0) and eb.state != EnemyBrain.State.COMBAT,
+		"ARC-5: HUMAN_SetAlarm(False) gibt frei, ohne OnAlarmDone", "Moral %.0f" % eb.morale)
+	# A1-2 [E]: BoardVehicle("", True, 0) sitzt nicht ab; ("", False) weiter Absitzen
+	es.set_meta("mg_post", es)
+	rt.call_api(ve, "HUMAN_BOARDVEHICLE", [["str", ""], ["num", 1], ["num", 0]])
+	var kept := es.has_meta("mg_post")
+	rt.call_api(ve, "HUMAN_BOARDVEHICLE", [["str", ""], ["num", 0], ["num", 0]])
+	check(kept and not es.has_meta("mg_post"), "A1-2: leerer Name + einsteigen tut nichts, aussteigen bleibt")
+	await _run_no2(rt, es, eb, c)
+
+
+## DH2-NO2a (docs/GAP_MISSIONEN_KI.md §6): NO2-2, NO2-3 (ARC-2), NO2-4 (ARC-3/ARC-7 Einzelkorrektur), NO2-5
+func _run_no2(rt: LsRuntime, es: Soldier, eb: EnemyBrain, c: Soldier) -> void:
+	# NO2-2 [E]: Feuerauftrag im Schlaf verfällt, nach dem Wecken kein Nachschießen
+	eb.suspended = true
+	eb.script_attack_order(c, 5.0, true)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	check(eb.ill_fire_done() and eb.attack_done(), "NO2-2: Feuerauftrag an Suspendierten blockiert das Skript nicht")
+	eb.suspended = false
+	await get_tree().physics_frame
+	check(eb._ill_fire_t <= 0.0 and eb.attack_left <= 0.0 and not es.trigger, "NO2-2: nach dem Wecken kein alter Auftrag")
+	# NO2-3 (ARC-2): Skriptsicht bleibt bei Feindsicht (keine Anhebung auf 120 m)
+	eb.alarm_mask = 1023
+	eb.state = EnemyBrain.State.GUARD
+	eb.perception.sight_range = 55.0
+	eb._on_detected(c)
+	check(eb.state == EnemyBrain.State.COMBAT and is_equal_approx(eb.perception.sight_range, 55.0),
+		"NO2-3: Feindsicht hebt die Skriptsicht nicht an", "Sicht %.0f Zustand %s" % [eb.perception.sight_range, eb.state_name()])
+	# NO2-4 (ARC-7): gesperrte Sicht-Alarmart → kein Kampf; (ARC-3) Skript-Hocken bleibt in Ruhe
+	eb.state = EnemyBrain.State.GUARD
+	eb.alarm_mask = 1023 & ~EnemyBrain.AL_SEE
+	eb._on_detected(c)
+	check(eb.state == EnemyBrain.State.GUARD, "NO2-4: gesperrte Alarmart Sicht → kein Kampf", eb.state_name())
+	eb.alarm_mask = 1023
+	eb.script_stance = Soldier.Stance.CROUCH
+	eb._guard(0.016)
+	var crouched := es.stance_request == Soldier.Stance.CROUCH
+	eb.script_stance = Soldier.Stance.STAND
+	eb._guard(0.016)
+	check(crouched and es.stance_request == Soldier.Stance.STAND, "NO2-4: Skript-Hocken bleibt in Ruhe, Stehen ebenso")
+	eb.script_stance = -1
+	# NO2-5 [E]: ausgeblendet + HUMAN_Kill → kein Todesschrei, keine Blutlache
+	var v := rt.actors.get("PLANE_GUARD_4") as Soldier
+	if v == null or not v.alive:
+		check(false, "NO2-5: Plane_guard_4 vorhanden und lebend")
+		return
+	var vk := LsVM.new(LsCompiler.new(), es, rt)
+	vk.vars["V"] = v
+	var n115 := OrigAudio.played_count("speech", -1, OrigAudio.EV_DEATH)
+	rt.call_api(vk, "FRM_SETON", [["var", "V"], ["num", 0]])
+	rt.call_api(vk, "HUMAN_KILL", [["var", "V"]])
+	check(not v.alive and v.has_meta("_blood_pool") and OrigAudio.played_count("speech", -1, OrigAudio.EV_DEATH) == n115,
+		"NO2-5: ausgeblendete Figur stirbt ohne Laut und ohne Lache", "lebend %s Lache-Sperre %s" % [v.alive, v.has_meta("_blood_pool")])
+	await _run_afa(es, eb, c)
+
+
+## DH2-AFa (docs/GAP_MISSIONEN_KI.md §7): AF-7 (ARC-7 für Bordschützen/Stellungen), AF-4 (Warnschüsse), AF-6 (= ARC-2)
+func _run_afa(es: Soldier, eb: EnemyBrain, c: Soldier) -> void:
+	# AF-7: Sitz-/Stellungstakt mit gesperrter Sicht-Alarmart → kein Kampf; offene Maske → Kampf (Gegenprobe)
+	eb.state = EnemyBrain.State.GUARD
+	eb.script_control = false
+	eb.target = c
+	eb.perception.awareness[c] = 1.0
+	eb.perception.visible_now[c] = true
+	eb.alarm_mask = 1023 & ~EnemyBrain.AL_SEE
+	eb._mounted_tick(0.016)
+	var blocked := eb.state == EnemyBrain.State.GUARD
+	eb.alarm_mask = 1023
+	eb._mounted_tick(0.016)
+	check(blocked and eb.state == EnemyBrain.State.COMBAT, "AF-7: Bordschütze mit gesperrter Sicht-Alarmart kämpft nicht, offen schon",
+		"gesperrt Wache %s, offen %s" % [blocked, eb.state_name()])
+	eb.cease_fire()
+	eb.state = EnemyBrain.State.GUARD
+	# AF-6 (= ARC-2, mit NO2-3 erledigt): Alarm hebt die Skriptsicht nicht an
+	eb.perception.sight_range = 80.0
+	eb._on_alarm(es.global_position + Vector3(20, 0, 0), null)
+	check(is_equal_approx(eb.perception.sight_range, 80.0), "AF-6: Alarm lässt die Skriptsicht 80 m stehen",
+		"%.0f" % eb.perception.sight_range)
+	eb.state = EnemyBrain.State.GUARD
+	# AF-4 [E]: HUMAN_Attack(Frame, 200) mit der Handwaffe gibt mindestens einen Schuss ab
+	var w := es.current_weapon()
+	if w == null:
+		check(false, "AF-4: Plane_guard_3 hat eine Handwaffe")
+		return
+	var fr := Node3D.new()
+	es.get_parent().add_child(fr)
+	fr.global_position = es.global_position + Vector3(0, 8, 12)
+	w.in_mag = maxi(w.in_mag, 5)
+	var before := w.total_ammo()
+	eb.suspended = false
+	eb.script_attack_order(fr, 0.2, false)
+	for k in 240:
+		await get_tree().physics_frame
+		if eb.ill_fire_done():
+			break
+	check(eb.ill_fire_done() and w.total_ammo() < before, "AF-4: Warnschüsse auf einen Frame (0,2 s) geben einen Schuss ab",
+		"Munition %d → %d" % [before, w.total_ammo()])
+	fr.queue_free()
+
+
+## 0.13 (--phase=fight): Gefecht 0x548840 – Wache 0x548B00, Angriff 0x54AC40, Feuerfenster 0x547DA0, Stoß/Pause,
+## Schalter --orig_fight=0 (docs/GAP_SPEC_gefecht_0.13.md).
+func _run_fight(m, rt: LsRuntime, c: Soldier, space: PhysicsDirectSpaceState3D) -> void:
+	var w1 := rt.actors.get("WALKER_GUARD_1") as Soldier
+	var b1 := w1.get_node("EnemyBrain") as EnemyBrain
+	var vm = rt.vm_for(w1)
+	if vm:
+		vm.paused = true
+	b1.suspended = false
+	b1.script_control = false
+	await get_tree().physics_frame
+	check(b1.orig_fight_on(), "Gefecht 0x548840 aktiv (Originalmission offline)")
+	var r := RandomNumberGenerator.new()
+	r.seed = 1312
+
+	# 1) Stoß/Pause je Waffenart bei 5/50/100 m [B, ±10 %]
+	var near := func(v: float, want: float) -> bool: return v >= want * 0.9 - 0.01 and v <= want * 1.1 + 0.01
+	check(near.call(OrigFight.burst_ms(2, 5.0, r), 110.0) and near.call(OrigFight.burst_ms(2, 50.0, r), 50.0)
+		and near.call(OrigFight.burst_ms(3, 5.0, r), 380.0) and near.call(OrigFight.burst_ms(3, 50.0, r), 95.0)
+		and near.call(OrigFight.burst_ms(4, 50.0, r), 93.0) and near.call(OrigFight.burst_ms(5, 100.0, r), 380.0)
+		and near.call(OrigFight.burst_ms(12, 5.0, r), 480.0), "Feuerstoß je Art: Pistole/MP/Gewehr/lMG/BAR")
+	check(near.call(OrigFight.pause_ms(3, 5.0, r), 580.0) and near.call(OrigFight.pause_ms(3, 50.0, r), 1480.0)
+		and near.call(OrigFight.pause_ms(4, 5.0, r), 480.0) and near.call(OrigFight.pause_ms(4, 100.0, r), 1780.0)
+		and near.call(OrigFight.pause_ms(5, 100.0, r), 2520.0) and near.call(OrigFight.pause_ms(2, 50.0, r), 1000.0),
+		"Pause je Art bei 5/50/100 m")
+	var mid := OrigFight.burst_ms(3, 27.5, RandomNumberGenerator.new())
+	var lin := lerpf(380.0, 95.0, (27.5 * 27.5 - 25.0) / (2500.0 - 25.0))
+	check(near.call(mid, lin), "Stoß linear über das Abstandsquadrat (MP 27,5 m)", "%.0f ≈ %.0f" % [mid, lin])
+	var bp_ok := OrigFight.brain_pause_ms(3.0, false, r) == 0.0
+	for i in 50:
+		var s := OrigFight.brain_pause_ms(100.0, false, r)
+		var mv := OrigFight.brain_pause_ms(100.0, true, r)
+		bp_ok = bp_ok and s >= 2000.0 and s <= 6000.0 and mv >= 700.0 and mv <= 1800.0
+	check(bp_ok, "Gehirnpause: < 6 m 0, fern im Stand d·20–60 ms, unterwegs 700–1800 ms")
+
+	# 2) Entfernungsbänder und Kampfpunktwahl: MP gegen Gewehr [B]
+	check(OrigFight.band_of(3) == Vector2(6, 30) and OrigFight.band_of(4) == Vector2(10, 60) and OrigFight.band_of(-1) == Vector2(20, 60)
+		and OrigFight.min_dist_of(6) == 4.0 and OrigFight.range_of(3) == 70.0 and OrigFight.range_of(4) == 250.0,
+		"Bänder/Mindestabstand/Reichweite aus den Tabellen")
+	check(OrigFight.point_kind(40.0, 3) == "approach" and OrigFight.point_kind(40.0, 4) == "band"
+		and OrigFight.point_kind(8.0, 4) == "retreat" and OrigFight.point_kind(8.0, 3) == "band",
+		"Kampfpunkt: 40 m MP nähert sich, Gewehr bleibt im Band; 8 m Gewehr weicht zurück, MP im Band")
+	check(OrigFight.walk_fire(3) and OrigFight.walk_fire(2) and not OrigFight.walk_fire(4) and not OrigFight.walk_fire(5),
+		"Im Gehen feuerbar: Pistole/MP, nicht Gewehr/lMG")
+
+	# 3) Feuerfenster (Alarmzeit) 0x547DA0: Alarmweite, „Feind blickt auf mich“, Zombie
+	var a_in := OrigFight.alert_load(0.0, false, true, 30.0, 50.0, false, r)
+	var a_out := OrigFight.alert_load(0.0, false, true, 80.0, 50.0, false, r)
+	var a_look := OrigFight.alert_load(0.0, false, true, 80.0, 50.0, true, r)
+	var a_zom := OrigFight.alert_load(0.0, true, true, 20.0, 25.0, false, r)
+	var a_full := OrigFight.alert_load(5000.0, false, true, 30.0, 50.0, false, r)
+	check(a_in >= 7000.0 and a_in <= 12000.0 and a_out == 0.0 and a_look >= 7000.0 and a_zom >= 5000.0 and a_zom <= 9000.0
+		and a_full == 5000.0, "Feuerfenster: innerhalb Alarmweite oder angeblickt laden (7–12 s, Zombie 5–9 s), sonst 0",
+		"%.0f %.0f %.0f %.0f %.0f" % [a_in, a_out, a_look, a_zom, a_full])
+
+	# 4) Wache (defensiv): Ziel → Deckung/Halten 6000 ms (Feind ≥ 10 m) → Feuern → neue Stellung
+	for sm in m.squad.members:
+		if sm != c:
+			sm.global_position += Vector3(0, 0, 400)
+	var fwd := w1.aim_direction()
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	var tp := w1.global_position + fwd * 16.0
+	var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(tp + Vector3.UP * 20, tp + Vector3.DOWN * 40, 1))
+	c.global_position = (hit.position as Vector3) + Vector3.UP * 0.3 if not hit.is_empty() else tp
+	c.velocity = Vector3.ZERO
+	c.stance_request = Soldier.Stance.STAND
+	b1.ai_mode = EnemyBrain.Mode.DEFENSIVE
+	b1.alert_ms = 0.0
+	b1.perception.awareness[c] = 1.0
+	b1.look_at_point(c.global_position + Vector3.UP * 1.2, 1.0, 100.0)
+	b1.target = c
+	b1.state = EnemyBrain.State.GUARD
+	b1.set_state(EnemyBrain.State.COMBAT)
+	var shots := [0]
+	var cb := func(_w): shots[0] += 1
+	w1.shot_fired.connect(cb)
+	var f: OrigFight = null
+	for i in 80:
+		await seconds(0.25)
+		if b1.orig_fight != null:
+			f = b1.orig_fight
+		if f and f.history.count(OrigFight.W_PICK) >= 2 and f.history.has(OrigFight.W_FIRE):
+			break
+	check(f != null and f.task == OrigFight.TASK_GUARD, "Defensiv → Aufgabe 1 Wache", str(f.history if f else []))
+	if f:
+		check(f.history.has(OrigFight.W_FIRE), "Wache erreicht Feuern", str(f.history.slice(0, 16)))
+		if f.history.has(OrigFight.W_HOLD):
+			check(f.last_hold_ms == (OrigFight.HOLD_NEAR_MS if f.last_hold_dist < 10.0 else OrigFight.HOLD_FAR_MS),
+				"Halten 6000 ms (Feind ≥ 10 m) bzw. 3000 ms (< 10 m)", "%.0f ms bei %.1f m" % [f.last_hold_ms, f.last_hold_dist])
+		else:
+			print("Wache ohne Halten (Postendeckung leer → sofort Feuern): %s" % str(f.history.slice(0, 16)))
+		check(f.history.count(OrigFight.W_PICK) >= 2, "Wache: nach Ablauf der Haltezeit neue Stellung (Ziel wählen erneut)",
+			str(f.history.slice(0, 24)))
+		check(b1.alert_ms > 0.0 and shots[0] > 0, "Feind innerhalb der Alarmweite: Feuerfenster offen, Wache schießt",
+			"A %.0f ms, Schüsse %d, Stöße %d" % [b1.alert_ms, shots[0], f.bursts])
+	w1.shot_fired.disconnect(cb)
+
+	# 5) Angriff (aggressiv): erste 2 s in Sicht → Bleiben und Feuern ohne Ortswechsel (2-s-Regel) [B]
+	b1.ai_mode = EnemyBrain.Mode.AGGRESSIVE
+	b1.state = EnemyBrain.State.GUARD
+	b1.set_state(EnemyBrain.State.COMBAT)
+	var af := OrigFight.new(b1)
+	af.rng.seed = 77
+	b1.orig_fight = af
+	af.start()
+	for i in 6:
+		await get_tree().physics_frame
+	check(af.task == OrigFight.TASK_ATTACK and af.history.slice(0, 3) == [OrigFight.A_PICK, OrigFight.A_MOVE, OrigFight.A_FIRE]
+		and af.sight_ms < OrigFight.STAY_SIGHT_MS, "Angriff: S < 2000 ms → Bleiben, Feuern ohne Ortswechsel",
+		str(af.history.slice(0, 8)))
+	check(b1.alert_ms == OrigFight.ALERT_AGGR_MS, "Aggressiv: Feuerfenster fest 10000 ms")
+	for i in 40:
+		await seconds(0.25)
+		if af.last_point_kind != "" or b1.orig_fight != af:
+			break
+	var kind := OrigFight.weapon_kind(w1.current_weapon())
+	check(af.last_point_kind == OrigFight.point_kind(w1.global_position.distance_to(c.global_position), kind)
+		or af.last_point_kind == "" and b1.orig_fight != af, "Nach 2 s Sicht: Kampfpunkt nach Entfernungsband der Waffe",
+		"Art %d, %s, Folge %s" % [kind, af.last_point_kind, str(af.history.slice(0, 16))])
+
+	# 6) Schalter --orig_fight=0: Stand 0.12.10 (nur Automat 0x549AE0)
+	Game.cli["orig_fight"] = "0"
+	b1.state = EnemyBrain.State.GUARD
+	b1.set_state(EnemyBrain.State.COMBAT)
+	for i in 4:
+		await get_tree().physics_frame
+	check(b1.orig_fight == null and b1.orig_fsm != null and not b1.orig_fight_on(), "--orig_fight=0: Kampf über 0x549AE0 wie 0.12.10")
+	Game.cli.erase("orig_fight")
+
+	# 7) [E] T2b: Knoten > 0,8 m über/unter der Wache bzw. ohne Navmesh-Weg fallen aus der Punktwahl
+	# (a1 walker_guard_2 stand auf Podest-Knoten 2911 ohne Sicht). Wache dazu an den Start von walker_guard_2 (Boden).
+	var net7 := OrigCombatFsm.walk_net(b1)
+	var keep7 := w1.global_position
+	b1.suspended = true
+	w1.global_position = Vector3(6.57, 1.75, -87.85)
+	w1.velocity = Vector3.ZERO
+	for i in 4:
+		await get_tree().physics_frame
+	var f7 := OrigFight.new(b1)
+	var me7 := w1.global_position
+	var n2911: Vector3 = net7.base_pos[2911]
+	var high7 := 0
+	var low_ok := false
+	for k in f7.reach_nodes(net7, 30.0):
+		var q: Vector3 = net7.base_pos[k]
+		if absf(q.y - me7.y) > OrigFight.MAX_RISE:
+			high7 += 1
+		elif not low_ok and absf(q.y - me7.y) < 0.3 and q.distance_to(me7) > 2.0:
+			low_ok = f7.node_reachable(q)
+	f7.target_pos = me7 + Vector3(25, 0, 0)
+	var bp7 := f7._band_point(net7, 30.0, false)
+	var rp7 := f7._retreat_point(net7, 5.0, 3)
+	var flat := func(p: Vector3) -> bool: return not p.is_finite() or absf(p.y - me7.y) <= OrigFight.MAX_RISE
+	check(absf(n2911.y - me7.y) > OrigFight.MAX_RISE and not f7.node_reachable(n2911) and low_ok,
+		"Podest-Knoten 2911 nicht wählbar, Bodenknoten daneben schon",
+		"Wache y %.2f, Knoten y %.2f, Bodenknoten %s" % [me7.y, n2911.y, low_ok])
+	check(high7 > 0 and flat.call(bp7) and flat.call(rp7), "Punktwahl Band/Rückzug ohne erhöhte Knoten",
+		"%d erhöhte Knoten in 30 m, Band %s, Rückzug %s" % [high7, bp7, rp7])
+	w1.global_position = keep7
+	b1.suspended = false
+	b1.ai_mode = EnemyBrain.Mode.DEFENSIVE
+	b1.calm_down()
 
 
 ## AP-6 (--phase=ap6): Uniformtarnung (Tarnwert), HUMAN_Attack als Kampfauftrag, HUMAN_SetSniper als Leine am Posten.
@@ -241,7 +624,8 @@ func _run_ap6(m, rt: LsRuntime, c: Soldier, space: PhysicsDirectSpaceState3D) ->
 	await get_tree().physics_frame
 	check(b1.state == EnemyBrain.State.COMBAT and b1.target == c and not b1.attack_done(), "HUMAN_Attack: Kampfauftrag auf das Ziel")
 	await seconds(0.5)
-	check(b1.orig_fsm != null, "HUMAN_Attack: Kampfautomat läuft", "fsm=%s" % b1.orig_fsm)
+	check(b1.orig_fsm != null or b1.orig_fight != null, "HUMAN_Attack: Kampfautomat läuft",
+		"fsm=%s fight=%s" % [b1.orig_fsm, b1.orig_fight])
 	await seconds(1.5)
 	check(b1.attack_done(), "HUMAN_Attack: Rückmeldung nach Ablauf der Dauer")
 	b1.script_attack_order(c, 0.6, true)
@@ -341,27 +725,90 @@ func _run_aim(m, rt: LsRuntime, c: Soldier, space: PhysicsDirectSpaceState3D) ->
 	var net := OrigCombatFsm.walk_net(b1)
 	check(net != null and net.base_stance.size() == net.base_pos.size() and net.base_stance[0] is Array,
 		"Fußwegenetz liefert Haltungsmasken je Knoten")
+	# G-18 (0.13) 0x552200: Waffenarten nach Tabelle 0x5525DC, keine Bedingung „Ziel = Spielerfigur“
+	var kinds_ok := true
+	for k in [-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12]:
+		if EnemyBrain.prone_kind_ok(k) != (k in [1, 3, 4, 5, 8, 12]):
+			kinds_ok = false
+	check(kinds_ok, "G-18: Hinlegen nur mit Waffenart ≠ 0/2/6/7/9 (Arten > 9 erlaubt), ohne Waffe nie")
+	var pc0 := c.is_player_controlled
+	var tgt0 := b1.target
+	b1.target = c
+	var found := ""
+	for i in 16:
+		var pdir := Vector3.FORWARD.rotated(Vector3.UP, TAU * i / 16.0)
+		var pt := w1.global_position + pdir * 25.0 + Vector3.UP * 0.5
+		c.is_player_controlled = false
+		if b1.prone_allowed(pt):
+			c.is_player_controlled = true
+			var as_player := b1.prone_allowed(pt)
+			c.is_player_controlled = false
+			Game.cli["orig_fight"] = "0"
+			var old := b1.prone_allowed(pt)
+			Game.cli.erase("orig_fight")
+			found = "Richtung %d: Spieler %s, alt %s, Art %d, frei %s" % [i, as_player, old,
+				OrigFight.weapon_kind(w1.current_weapon()), b1.outdoors()]
+			check(as_player and not old, "G-18: Hinlegen auch gegen Nicht-Spieler (--orig_fight=0: nur Spielerfigur)", found)
+			break
+	if found == "":
+		var up := w1.global_position + Vector3.UP
+		var uh := space.intersect_ray(PhysicsRayQueryParameters3D.create(up, up + Vector3.UP * 30.0, 1))
+		check(false, "G-18: Richtung mit freiem Hinlegen gefunden", "Art %d, im Freien %s, Dach %s bei +%.1f m" % [
+			OrigFight.weapon_kind(w1.current_weapon()), b1.outdoors(),
+			(uh.collider as Node).get_path() if not uh.is_empty() else "-", (uh.position.y - up.y) if not uh.is_empty() else 0.0])
+	c.is_player_controlled = pc0
+	b1.target = tgt0
 	var fwd := w1.aim_direction()
 	fwd.y = 0.0
 	fwd = fwd.normalized()
+	# 0.13: Ziel in die erste Richtung (ab Blickrichtung) mit freier Sichtlinie auf 15 m – die zufällige Blickrichtung der
+	# Wache lag sonst gelegentlich hinter Gelände/Mauer (Wache sah das Ziel nie, Messung ohne Schuss)
 	var tp := w1.global_position + fwd * 15.0
+	for i in 16:
+		var cand := w1.global_position + fwd.rotated(Vector3.UP, TAU * i / 16.0) * 15.0
+		var gh := space.intersect_ray(PhysicsRayQueryParameters3D.create(cand + Vector3.UP * 20, cand + Vector3.DOWN * 40, 1))
+		if gh.is_empty():
+			continue
+		var feet: Vector3 = gh.position
+		if space.intersect_ray(PhysicsRayQueryParameters3D.create(w1.eye_position(), feet + Vector3.UP * 1.5, 1)).is_empty():
+			tp = feet
+			break
 	var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(tp + Vector3.UP * 20, tp + Vector3.DOWN * 40, 1))
 	c.global_position = (hit.position as Vector3) + Vector3.UP * 0.3 if not hit.is_empty() else tp
 	c.velocity = Vector3.ZERO
+	b1.look_at_point(c.global_position + Vector3.UP * 1.2, 1.0, 100.0)
+	# Prüft nur den Zielfehler: Wache am Posten halten (Stellungswechsel der Wache 0x548B00 prüft --phase=fight; eine
+	# Deckungsstellung kann im Nachbau die Sicht verlieren, Messung lief dann ohne Schuss in die Suche)
+	var stat0 := b1.stationary
+	b1.stationary = true
 	var shots := [0]
 	var cb := func(_w): shots[0] += 1
 	w1.shot_fired.connect(cb)
-	for i in 600:
+	# 0.13: Wache 0x548B00 bezieht erst Deckung (Gewehr läuft ohne Feuer) und hält 3/6 s → Messfenster 30 s statt 10 s
+	var trace := {"vis": 0, "best": 0, "fight": 0, "fsm": ""}
+	for i in 1800:
 		await get_tree().physics_frame
+		if b1.perception.visible_now.get(c, false):
+			trace["vis"] += 1
+		if b1.perception.best_target() != null:
+			trace["best"] += 1
+		if b1.orig_fight != null:
+			trace["fight"] += 1
+		if i % 300 == 0:
+			trace["fsm"] += " %d:%s/%s/aw%.1f/d%.1f" % [i, b1.state_name(), b1.orig_fsm.state_name() if b1.orig_fsm else "-",
+				b1.perception.awareness.get(c, 0.0), w1.global_position.distance_to(c.global_position)]
 		if shots[0] >= 3:
 			break
 	w1.shot_fired.disconnect(cb)
+	b1.stationary = stat0
+	var fh: Array = b1.orig_fight.history.slice(0, 16) if b1.orig_fight else [trace]
 	var shooting: float = _AIM.shooting_of(w1)
 	var smax := 2.0 * (1.0 - shooting * 0.01) + 1.0 + 0.8 + 1.0 + 1.4
 	smax *= _AIM.difficulty_k(Net.difficulty_level())
 	check(shots[0] > 0 and w1.aim_dir_hook.is_valid() and w1.extra_spread == 0.0 and b1.orig_aim_last > 0.0
 		and b1.orig_aim_last <= smax, "Wache schießt mit Original-Zielfehler",
-		"Schüsse %d, s=%.2f (≤ %.2f), Schießen %.0f" % [shots[0], b1.orig_aim_last, smax, shooting])
+		"Schüsse %d, s=%.2f (≤ %.2f), Schießen %.0f, Zustand %s, A %.0f, Gefecht %s" % [shots[0], b1.orig_aim_last, smax,
+		shooting, b1.state_name(), b1.alert_ms, str(fh)])
 
 
 ## AP-3 (--phase=fsm): Kampfautomat 0x549AE0, Deckungswahl 0x553EB0/0x5541F0, Wahrnehmung AP-7 (feste Zufallssamen).
@@ -374,6 +821,8 @@ func _run_fsm(m, rt: LsRuntime, c: Soldier, space: PhysicsDirectSpaceState3D) ->
 		vm.paused = true
 	b1.suspended = false
 	b1.script_control = false
+	# 0.13: diese Phase prüft den Automaten 0x549AE0 als Gefecht = Stand 0.12.10 (Gefecht 0x548840 → --phase=fight)
+	Game.cli["orig_fight"] = "0"
 	await get_tree().physics_frame
 	check(b1._orig_rules() and per.orig_formula, "Originalregeln aktiv (Originalmission offline)")
 
@@ -623,3 +1072,4 @@ func _run_fsm(m, rt: LsRuntime, c: Soldier, space: PhysicsDirectSpaceState3D) ->
 		check(not fp.is_finite() or on_node or net.nearest_node(c.global_position, OrigCombatFsm.FLANK_GRID) < 0,
 			"AP-48d: Flankenpunkt = Knoten des Fußwegenetzes", str(fp))
 	print("FSM-Folge: %s, Aktion7 %d" % [str(fsm.history), fsm.action7_count])
+	Game.cli.erase("orig_fight")

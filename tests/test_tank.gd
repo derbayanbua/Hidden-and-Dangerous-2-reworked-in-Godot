@@ -288,6 +288,7 @@ func _run() -> void:
 		per2.awareness[hale] = 1.0
 		per2.last_known[hale] = hale.global_position
 		gb.script_control = false
+		gb.alarm_mask |= EnemyBrain.AL_SEE   # DH2-AFa: Sicht-Sperre aus dem Originalskript (AFRICA1) hält Stellungsschützen still
 		var shots := [0]
 		gun.shot_fired.connect(func(_w): shots[0] += 1)
 		hale.max_health = 99999.0
@@ -299,7 +300,7 @@ func _run() -> void:
 		check(shots[0] >= 3, "KI feuert mit dem Stellungs-MG", "%d Schüsse" % shots[0])
 		check(gun.mounted == empl, "Schütze bleibt an der Stellung")
 		await shot("stellung_ki")
-		rt.call_api(vm, "HUMAN_BOARDVEHICLE", [["str", ""], ["num", 1], ["num", 0]])
+		rt.call_api(vm, "HUMAN_BOARDVEHICLE", [["str", ""], ["num", 0], ["num", 0]])   # DH2-ARC1: ("", 1) sitzt nicht ab
 		check(gun.mounted == null and empl.gunner == null and (gun.current_weapon() == null or gun.current_weapon().data != empl.data),
 			"Verlassen der Stellung (leerer Name)", "mounted %s" % gun.mounted)
 

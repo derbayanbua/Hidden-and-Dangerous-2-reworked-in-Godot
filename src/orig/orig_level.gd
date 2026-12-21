@@ -1107,7 +1107,11 @@ func _mesh_collider(mi: MeshInstance3D, collide: bool, two_sided := false, klz_f
 		if not solid_faces.is_empty():
 			foliage = false
 			stats["mixed_solid"] = int(stats.get("mixed_solid", 0)) + 1
-	if mi.mesh and not foliage and _is_water(mi, klz_faces):
+	if mi.mesh and klz_faces and not Game.cli.has("klz_water_off") and _klz_water(mi):
+		# W1: Klz-Wasseroberfläche – Wasserbereich, keine Kollision (Optik bleibt beim sichtbaren Wasser-Mesh)
+		water.append(mi.global_transform * mi.get_aabb() if mi.is_inside_tree() else mi.get_aabb())
+		stats["klz_water"] = int(stats.get("klz_water", 0)) + 1
+	elif mi.mesh and not foliage and _is_water(mi, klz_faces):
 		# Wasserfläche (QuadPatch/„more“, Material VODA*/MORE*): keine Kollision, als Wasserbereich merken
 		var box: AABB = mi.global_transform * mi.get_aabb() if mi.is_inside_tree() else mi.get_aabb()
 		water.append(box)
@@ -1279,6 +1283,43 @@ static func _is_water(mi: MeshInstance3D, klz_faces := false) -> bool:
 		var rn := (m.resource_name if m else "").to_lower()
 		if rn.begins_with("voda") or rn.begins_with("more"):
 			return true
+	return false
+
+
+## DH2-W1 [B]: Das Original legt tiefes Wasser als Klz-Fläche mit Material 32 an („Voda plavací“ = Schwimmwasser,
+## TABLES\hdmaterials.def; surface.bin aus tree.klz; nur NORMANDY(_MP), NORWAY, TUTORIAL-Tauchbecken). 31 „Voda brodící“
+## (Watwasser, ALPS1/ARCTIC1/BURMA1 …) ist der begehbare Bachgrund und bleibt fest. Z. B. NORMANDY/NORWAY „QuadPatch01“ (1000 × 1000 m,
+## Textur G_F1_007, 8 mm über dem sichtbaren Wasser QuadPatch02). Als Trimesh war das ein Deckel über dem schwimmend
+## startenden Trupp – kein Auftauchen, kein Ufer. Flache Klz-Fläche, deren Ecken Ecken eines Wasserdreiecks sind = Wasser
+## (Eckenvergleich statt Fläche: ein Strandstück auf Meereshöhe liegt auch im 1000-m-Rechteck). `--klz_water_off` = alter Stand.
+var _water_pts := PackedVector3Array()      ## Ecken der surface.bin-Dreiecke mit Material 32
+var _water_tris_read := false
+
+
+func _klz_water(mi: MeshInstance3D) -> bool:
+	if not _water_tris_read:
+		_water_tris_read = true
+		var f := FileAccess.open(mission_dir + "/surface.bin", FileAccess.READ)
+		var b := f.get_buffer(f.get_length()) if f else PackedByteArray()
+		if b.size() >= 12 and b.slice(0, 4).get_string_from_ascii() == "HDSF":
+			for k in mini(b.decode_u32(8), (b.size() - 12) / 40):
+				var o := 12 + k * 40
+				if b[o] == 32:
+					for j in 3:
+						_water_pts.append(Vector3(b.decode_float(o + 4 + j * 12), b.decode_float(o + 8 + j * 12),
+							b.decode_float(o + 12 + j * 12)))
+	if _water_pts.is_empty():
+		return false
+	var wb := mi.global_transform * mi.get_aabb() if mi.is_inside_tree() else mi.get_aabb()
+	if wb.size.y > 0.8:
+		return false
+	var faces := mi.mesh.get_faces()
+	var xf := mi.global_transform if mi.is_inside_tree() else Transform3D.IDENTITY
+	for i in mini(faces.size(), 12):
+		var v := xf * faces[i]
+		for p in _water_pts:
+			if p.distance_squared_to(v) < 0.0025:
+				return true
 	return false
 
 

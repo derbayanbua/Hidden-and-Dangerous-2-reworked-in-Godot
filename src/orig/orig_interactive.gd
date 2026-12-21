@@ -847,6 +847,9 @@ func _ladder(e: Dictionary) -> void:
 		l.bottom = bottom
 		l.at_top = at_top
 		l.climb_sound = int(p.get("climb_sound", -1))
+		var fd: Array = e.get("facing_dir_world_?", [])
+		if fd.size() == 3:
+			l.facing = Vector3(fd[0], fd[1], fd[2])
 		l.prompt = "%s: %s" % [label, text(TXT_USE, "Benutzen")]
 		mission.dynamic_root.add_child(l)
 		l.global_position = top if at_top else bottom
@@ -858,6 +861,7 @@ class OrigLadder extends Interactable:
 	var bottom: Vector3
 	var at_top := false
 	var climb_sound := -1        ## Akteur Typ 8 +0x174: Kat. 0 „Ladder Metal/Wooden/Stone“
+	var facing := Vector3.ZERO   ## interactive.json „facing_dir_world_?“ (Blickrichtung der Leiter)
 
 	## Sprossenklang während des Kletterns (je 0,45 s = Annahme)
 	func _rung_sounds(s: Soldier, dur: float) -> void:
@@ -887,6 +891,12 @@ class OrigLadder extends Interactable:
 		if not at_top:
 			var away := Vector3(top.x - from.x, 0, top.z - from.z)
 			away = away.normalized() if away.length() > 0.05 else s.forward()
+			# DH2-W1 [E]: oben ohne Boden (NORWAY-Strickleiter m_zebr_prov_, seitlich aus dem Wasser angeschwommen → fiel zurück)
+			# → Seite der Leiter mit Boden (dort liegt das Deck in Blickrichtung, Sonde probe_w1_water)
+			for d in [away, facing, -facing]:
+				if d != Vector3.ZERO and _floor_near(top + d * 0.7):
+					away = d
+					break
 			s.start_path_climb(from, Vector3(top.x, top.y + 0.1, top.z), top + away * 0.7 + Vector3.UP * 0.05, h / 1.2 + 0.5)
 			_rung_sounds(s, h / 1.2)
 		else:
@@ -896,6 +906,10 @@ class OrigLadder extends Interactable:
 			s.start_path_climb(from, Vector3(bottom.x, bottom.y + 0.1, bottom.z) + away2 * 0.2, bottom + away2 * 0.6 + Vector3.UP * 0.05,
 				h / 1.6 + 0.4)
 		super.interact(s)
+
+	func _floor_near(p: Vector3) -> bool:
+		var q := PhysicsRayQueryParameters3D.create(p + Vector3.UP, p + Vector3.DOWN, 1)
+		return not get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
 
 # --- Schalter / Funkgeräte ----------------------------------------------------------

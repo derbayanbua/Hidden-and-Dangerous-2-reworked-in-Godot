@@ -216,7 +216,7 @@ func formation_slots(lead: Soldier) -> Dictionary:
 	var i := 1
 	for m in _followers(lead):
 		var p := _raw_slot(i, lead)
-		p = _snap(p, map)
+		p = _reachable(lead, _snap(p, map), map)
 		for q in pts:
 			var d := p - q
 			d.y = 0.0
@@ -248,6 +248,29 @@ func _snap(p: Vector3, map: RID) -> Vector3:
 		# Netzhöhe liegt eine Zellhöhe über dem Boden → Höhe nur bei anderem Stockwerk übernehmen
 		return Vector3(cp.x, cp.y if absf(cp.y - p.y) > 1.5 else p.y, cp.z)
 	return p
+
+
+## DH2-NO2b [E]: Platz hinter Mauer/Zaun, den das Netz nur über einen Umweg erreicht (NORMANDY2-Start: 6,6 m Luftlinie,
+## 93 m Navweg quer durch die Out-Zone 0x2000 → Mission gescheitert), wird zum Anführer gezogen, bis der Weg höchstens
+## doppelt so lang wie die Luftlinie + 3 m ist; sonst Lage des Anführers. Freie Sichtlinie = kein Umweg (billig, Normalfall).
+func _reachable(lead: Soldier, p: Vector3, map: RID) -> Vector3:
+	var a := lead.global_position
+	if not map.is_valid() or _line_free(lead, a, p):
+		return p
+	for k in [1.0, 0.66, 0.33]:
+		var q := _snap(a.lerp(p, k), map)
+		var path := NavigationServer3D.map_get_path(map, a, q, true)
+		var ln := 0.0
+		for j in range(1, path.size()):
+			ln += path[j - 1].distance_to(path[j])
+		if path.size() > 0 and path[path.size() - 1].distance_to(q) < 0.6 and ln <= a.distance_to(q) * 2.0 + 3.0:
+			return q
+	return a
+
+
+func _line_free(lead: Soldier, a: Vector3, b: Vector3) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(a + Vector3.UP * 0.9, b + Vector3.UP * 0.9, 1 | 16)
+	return lead.get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
 
 ## Formationsplatz für Mitglied s relativ zum Anführer (Weltkoordinaten).

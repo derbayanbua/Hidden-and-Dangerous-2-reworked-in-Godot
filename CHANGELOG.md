@@ -1,5 +1,128 @@
 # Changelog
 
+## 0.13.0 (21.12.2026)
+
+**DE**
+- **Sprechsperren wie im Original:** Jeder Ruf sperrt jetzt nur sein eigenes Ereignis für die angegebene Zeit; dazu
+  schweigt der Sprecher nach jeder Ansage mindestens 1 s bzw. bis die Aufnahme zu Ende ist.
+- **Schmerz- und Todeslaute:** Schmerzlaut höchstens alle 0,2 s (vorher 1,5 s); ein tödlicher Kopftreffer bleibt stumm.
+  Der Kehlschnitt mit dem Messer von hinten spielt den Sterbelaut des Originals statt des Todesschreis; Ertrinken bleibt
+  stumm.
+- **Gegnerrufe:** „Ich sehe ihn“ alle 10 s, „Erwischt“ alle 8 s, „Verdächtig“ alle 5 s je Gegner. Die Rufe „Los, drauf“,
+  „Abbruch“ und „Nichts“ ruft das Original nicht auf; sie entfallen und lassen sich mit `--enemy_calls=old` wieder
+  einschalten.
+- Tests für Sperren, Schmerz-/Todeslaute und Gegnerrufe ergänzt.
+- **Gefechtsablauf der Gegner wie im Original:** In Originalmissionen kämpfen Gegner mit Feind in Sicht nach dem
+  Original-Ablauf. Defensive Gegner und Zombies bewachen ihren Posten: Deckung im Postenbereich, Halten 6 s (Feind näher
+  als 10 m: 3 s), Feuern, dann neue Stellung. Aggressive Gegner greifen an: in den ersten 2 s mit Feind in Sicht bleiben
+  sie stehen und feuern, danach wählen sie einen Kampfpunkt nach dem Entfernungsband ihrer Waffe (Rückzug,
+  Annäherung oder Deckung im Band) oder marschieren direkt auf das Ziel zu. Deckungspunkte kommen aus den
+  Deckungsmasken des Original-Wegenetzes.
+- Gangart wie im Original: außerhalb der Waffenreichweite gehen die Gegner, statt zu rennen.
+- Feuerstöße und Pausen je Waffenart und Entfernung nach den Originaltabellen. Defensive Gegner feuern nur, wenn der
+  Feind in der Alarmweite ist oder auf sie zielt (Feuerfenster 7–12 s, Zombie 5–9 s); auch Granaten nur dann.
+- Postenradius und Alarmweite getrennt: Der Postenradius (defensiv 20–30 m, Zombie 7–12 m, aggressiv unbegrenzt)
+  begrenzt Stellungen und Suche, die Alarmweite (defensiv mindestens 50 m, Zombie mindestens 25 m) nur das Feuerfenster.
+- Hinlegen hängt nicht mehr davon ab, ob das Ziel die Spielerfigur ist, sondern von Waffenart (nicht Nahkampf,
+  Pistole, Werfer, Wurfwaffe) und davon, ob der Gegner im Freien steht.
+- Ohne Feind in Sicht sucht der Gegner wie bisher. `--orig_fight=0` stellt den Stand von 0.12.10 her.
+- Neue Testphase `test_ai --phase=fight`; bestehende KI-Tests angepasst.
+- Kampfpunkte ohne Wegenetz-Knoten, die mehr als 0,8 m über oder unter dem Gegner liegen oder vom Navmesh aus nicht
+  erreichbar sind; vorher blieben Gegner auf unerreichbaren Dachknoten hängen.
+- Ein abgeschaltetes Gegnergehirn hinterlässt keine Laufabsicht und keinen gedrückten Abzug mehr; vorher konnte ein
+  Gegner mit der letzten Absicht quer über die Karte weiterlaufen.
+- Gegner, die mehr als 50 m unter den tiefsten Punkt der Karte fallen, sterben wie bei einem Sturz, statt endlos zu
+  fallen. Im Mehrspielermodus gilt das für alle Figuren; der eigene Trupp und Begleiter sind im Einzelspieler ausgenommen.
+- **Alarmende wie im Original:** Gegnerskripte laufen nach `EndScript` am Alarmende wieder an (`OnAlarmDone`, ebenso
+  `OnCutscene`/`OnCutsceneDone`). Damit greifen Rückweg, neue Sicht-/Hörwerte und Modus nach dem Alarm, in ARCTIC2 auch der
+  Globalalarm. Die Moral steigt dabei um 100. `HUMAN_SetAlarm(False)` aus dem Skript löst kein `OnAlarmDone` mehr aus.
+- Schlafende (suspendierte) Gegner: `EndScript` weckt sie, nach `HUMAN_SETEVENTS(True)` erreichen Reize das Skript auch im
+  Schlaf (z. B. ARCTIC4 AG_Out_1–3 wachen wieder auf). Ohne Anmeldung bleiben Schlafende taub und blind.
+- **Gegner nach Alarm und Wecken (NORMANDY2):** In Originalmissionen hebt der Gegner seine Sichtweite bei Feindsicht oder
+  Alarm nicht mehr selbst auf mindestens 120/150 m an; es gelten die Werte aus dem Skript. Ist die Alarmart „Sicht“
+  gesperrt, beginnt kein Kampf. Hocken aus dem Skript bleibt auch in Ruhe und nach dem Alarm erhalten.
+- Ein Feuerauftrag an einen schlafenden Gegner verfällt sofort: Das Skript wartet nicht mehr bis zum Zeitlimit, und nach
+  dem Wecken wird nichts nachgeschossen (NORMANDY2 Sniper_3).
+- Eine ausgeblendete Figur, die ein Skript tötet, stirbt ohne Todesschrei, Körperfall und Blutlache (NORMANDY2 Endskript).
+- **Kameraden laufen beim Folgen nicht mehr aus dem Einsatzgebiet:** Liegt ein Formationsplatz hinter einer Mauer oder
+  einem Zaun und ist nur über einen langen Umweg erreichbar, rückt der Platz zum Anführer. Vorher lief in NORMANDY2 der
+  dritte Truppmann direkt nach „Folgen“ über 90 m Umweg in die Außenzone, und die Mission scheiterte.
+- **Afrika:** Ist die Alarmart „Sicht“ gesperrt, kämpfen auch Bordschützen in Fahrzeugen und Schützen an Stellungen nicht,
+  bis das Skript sie freigibt (AFRICA4 Fahrzeugbesatzungen bis Signal 21). Ein kurzer Feuerbefehl auf einen Punkt gibt
+  mit der Handwaffe mindestens einen Schuss ab (Warnschüsse in AFRICA3).
+- **Geweckte Gegner mit abgeschalteten Ereignissen (NORMANDY):** Hat das Skript die Ereignisse eines Gegners
+  abgeschaltet (`HUMAN_SETEVENTS(False)`) und weckt ihn später, ohne sie wieder einzuschalten, reagiert er wie im Original
+  nicht auf Sicht, Geräusche und Leichen (N24/N25 im Blutbad). Vorher kämpfte er, sobald er den Spieler sah. Treffer
+  melden solche Gegner dagegen wie im Original an ihr Skript, auch schlafend (ALPS1: die Halbkettenbesatzung reagiert auf
+  Beschuss). `--noa=0` stellt den Stand davor her.
+- **Kein Deckel mehr über dem Meer (NORMANDY, NORWAY):** Die Kollisionsfläche, mit der das
+  Original tiefes Wasser kennzeichnet (Material „Schwimmwasser“), war ein fester Boden auf Höhe des Wasserspiegels. Der
+  schwimmend startende Trupp hing darunter fest und konnte weder auftauchen noch das Ufer erreichen. Jetzt ist sie
+  Wasser. `--klz_water_off` stellt den Stand davor her.
+- **Strickleiter aus dem Wasser (NORWAY):** Wer seitlich an die Strickleiter schwimmt, steigt oben auf das Deck aus,
+  statt ins Leere zu treten und zurück ins Wasser zu fallen.
+- Bildlaufleisten in SERVER ERSTELLEN, Serverbrowser, SPIELER-SETUP, SPIEL-INFO und Nachbesprechung lassen sich jetzt mit Klick, Ziehen und Mausrad bedienen.
+
+**EN**
+- **Speech locks as in the original:** each call now locks only its own event for the given time; in addition the
+  speaker stays silent for at least 1 s after every line, or until the recording has ended.
+- **Pain and death sounds:** pain sound at most every 0.2 s (previously 1.5 s); a fatal headshot stays silent.
+  A throat cut with the knife from behind plays the original dying sound instead of the death scream; drowning stays
+  silent.
+- **Enemy calls:** "I see him" every 10 s, "Got him" every 8 s, "Suspicious" every 5 s per enemy. The original never
+  triggers "Get him", "Cancel" and "Nothing"; they are dropped and can be switched back on with `--enemy_calls=old`.
+- Tests for locks, pain/death sounds and enemy calls added.
+- **Enemy combat flow as in the original:** in original missions enemies with a foe in sight now fight by the original
+  flow. Defensive enemies and zombies guard their post: cover within the post area, hold 6 s (foe closer than 10 m:
+  3 s), fire, then take a new position. Aggressive enemies attack: during the first 2 s with a foe in sight they stay
+  and fire, then they pick a combat point by the range band of their weapon (fall back, close in or cover within the
+  band) or march straight at the target. Cover points come from the cover masks of the original path network.
+- Gait as in the original: beyond weapon range enemies walk instead of running.
+- Bursts and pauses per weapon type and distance from the original tables. Defensive enemies only fire when the foe is
+  within alert range or aims at them (fire window 7–12 s, zombie 5–9 s); grenades likewise.
+- Post radius and alert range separated: the post radius (defensive 20–30 m, zombie 7–12 m, aggressive unlimited)
+  limits positions and search, the alert range (defensive at least 50 m, zombie at least 25 m) only the fire window.
+- Going prone no longer depends on the target being the player figure, but on weapon type (not melee, pistol,
+  launcher, thrown) and on the enemy standing in the open.
+- Without a foe in sight the enemy searches as before. `--orig_fight=0` restores the 0.12.10 behaviour.
+- New test phase `test_ai --phase=fight`; existing AI tests adjusted.
+- Combat points skip path-network nodes more than 0.8 m above or below the enemy, or not reachable from the navmesh;
+  enemies used to get stuck on unreachable roof nodes.
+- A switched-off enemy brain no longer leaves a walk intention or a pressed trigger behind; an enemy could previously
+  keep walking across the map with its last intention.
+- Enemies falling more than 50 m below the lowest point of the map die as from a fall instead of falling forever. In
+  multiplayer this applies to every figure; in single player your own squad and escorts are exempt.
+- **Alarm end as in the original:** enemy scripts resume after `EndScript` when the alarm ends (`OnAlarmDone`, likewise
+  `OnCutscene`/`OnCutsceneDone`). Return paths, new sight/hearing values and mode after the alarm now apply, in ARCTIC2
+  also the global alarm. Morale rises by 100 at that point. `HUMAN_SetAlarm(False)` from a script no longer triggers
+  `OnAlarmDone`.
+- Sleeping (suspended) enemies: `EndScript` wakes them; after `HUMAN_SETEVENTS(True)` stimuli reach the script even while
+  asleep (e.g. ARCTIC4 AG_Out_1–3 wake up again). Without that, sleepers stay deaf and blind.
+- **Enemies after alarm and waking (NORMANDY2):** in original missions an enemy no longer raises its own sight range to
+  at least 120/150 m on seeing a foe or on alarm; the script values apply. If the "sight" alarm type is blocked, no
+  combat starts. Crouching set by the script is kept at rest and after the alarm.
+- A fire order to a sleeping enemy expires at once: the script no longer waits for the time limit, and nothing is fired
+  after waking (NORMANDY2 Sniper_3).
+- A hidden figure killed by a script dies without death scream, body fall or blood pool (NORMANDY2 end script).
+- **Squad members no longer walk out of the mission area while following:** if a formation slot lies behind a wall or
+  fence and can only be reached by a long detour, the slot moves towards the leader. Previously in NORMANDY2 the third
+  squad member took a detour of over 90 m into the out zone right after "Follow", and the mission failed.
+- **Africa:** if the "sight" alarm type is blocked, vehicle gunners and emplacement gunners do not fight either until the
+  script releases them (AFRICA4 vehicle crews until signal 21). A short fire order at a point now fires at least one shot
+  with a hand weapon (warning shots in AFRICA3).
+- **Woken enemies with events switched off (NORMANDY):** if a script has switched off an enemy's events
+  (`HUMAN_SETEVENTS(False)`) and later wakes it without switching them back on, it does not react to sight, sounds or
+  corpses, as in the original (N24/N25 in carnage mode). Previously it fought as soon as it saw the player. Hits, on
+  the other hand, are reported to the script as in the original, even while asleep (ALPS1: the half-track crew
+  reacts to being shot at). `--noa=0` restores the previous behaviour.
+- **No more lid over the sea (NORMANDY, NORWAY):** the collision surface the original uses to mark
+  deep water (material "swimming water") was a solid floor at water level. The squad, which starts in the water, was
+  stuck underneath it and could neither surface nor reach the shore. It is now water. `--klz_water_off` restores the
+  previous behaviour.
+- **Rope ladder out of the water (NORWAY):** swimming up to the rope ladder from the side now puts you on the deck at
+  the top instead of stepping into thin air and falling back into the water.
+- Scroll bars in CREATE SERVER, server browser, PLAYER SETUP, GAME INFO and debriefing now respond to click, drag and mouse wheel.
+
 ## 0.12.10 (14.12.2026)
 
 **DE**

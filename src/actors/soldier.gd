@@ -553,6 +553,7 @@ func _physics_process(delta: float) -> void:
 	_update_stance(delta)
 	_update_movement(delta)
 	_fall_track(delta)
+	_check_kill_floor()
 	_update_weapon(delta)
 	rotation.y = look_yaw
 	# Lehnen an die anderen Rechner (Netzfigur zeigt den Original-Lehnclip)
@@ -920,6 +921,28 @@ func _on_fall_landed(h: float) -> void:
 	apply_hit(dmg, &"legs", self, Vector3.DOWN)
 
 
+## DH2-T2c V-2 [E]: unter Mission.kill_floor_y (Kartenminimum − 50 m) stirbt die Figur wie bei einem Sturz, statt endlos
+## zu fallen (a1 walker_guard_2 fiel sonst bis y −12 Mio. und blieb als lebender Gegner im Kampfziel). Unabhängig von
+## Unverwundbarkeit; im Netz entscheidet der Server (Lage über _st).
+## V4: offline nur Gegner (Achse) – fallende Trupp-/Begleitfiguren holt ein Skript bzw. der Löser zurück (training Kowalski,
+## a3 Trupp + Pilot, al1/af5 Trupp: 24.11. erfüllbar, mit Grenze für alle gescheitert). MP: alle (Respawn).
+func _check_kill_floor() -> void:
+	if not alive or (team != TEAM_AXIS and not Net.is_online) or global_position.y >= _kill_floor():
+		return
+	if Net.is_online and not Net.is_authority():
+		return
+	print("FALLTOD %s bei %s, höchster Fallpunkt y %.1f, Grenze %.1f" % [name, global_position, _fall_apex, _kill_floor()])
+	set_meta("last_cause", "fall")
+	die(self, Vector3.DOWN)
+
+
+func _kill_floor() -> float:
+	if not is_instance_valid(_mission_ref):
+		_mission_ref = Game.current_mission()
+	var y = _mission_ref.get("kill_floor_y") if _mission_ref else null
+	return float(y) if y != null else -INF
+
+
 var _air_t := 0.0
 var _stepped_up_t := 0.0     ## nach einem Step-up kein Step-down (sonst Pendeln an der Stufe)
 
@@ -1035,6 +1058,7 @@ func _update_swim(delta: float, lvl: float, mode: int) -> void:
 		if air <= 0.0 and alive:
 			health -= 10.0 * delta     # ertrinken
 			if health <= 0.0:
+				set_meta("_dmg_kind", 10)     # DH2-K2: Art 10 = Ertrinken (hd2.exe 0x75ED1C) → stumm in die()
 				die(null)
 	else:
 		air = minf(air + 6.0 * delta, AIR_MAX)
@@ -1930,8 +1954,8 @@ func apply_hit(amount: float, zone: StringName, attacker: Node, direction: Vecto
 	if health <= 0.0:
 		die(attacker, direction)
 	elif amount >= 1.0:
-		# Schmerzlaut des Sprachsatzes (speech.set Ereignis 117 „Injury/Ouch“), je Sprecher höchstens alle 1,5 s
-		OrigAudio.speak_event(self, OrigAudio.EV_HURT, 1.5)
+		# Schmerzlaut (speech.set Ereignis 117 „Injury/Ouch“), Ereignissperre 200 ms wie hd2.exe 0x5A1C90 [B]
+		OrigAudio.speak_event(self, OrigAudio.EV_HURT, 0.2)
 
 
 func heal(amount: float) -> void:
@@ -1969,12 +1993,26 @@ func die(attacker: Node = null, direction := Vector3.ZERO) -> void:
 	if gmask != 0:
 		Gore.apply(self, gmask, direction, true)
 	# Todesschrei (speech.set Ereignis 115 „Death“) und Körperfall (Kat. 0/44 „Uni Bodyfall“, nach 0,7 s = Annahme)
+	# Tödlicher Kopftreffer bleibt stumm wie hd2.exe 0x5A1C90 [B]; Treffer-Zone nur frisch (Gore.RECENT_MS)
+	var head_kill := String(get_meta("_gore_zone", "")) == "head" \
+			and Time.get_ticks_msec() - int(get_meta("_gore_ms", -100000)) <= Gore.RECENT_MS
 	set_meta("_speech_until", -1.0)
-	OrigAudio.speak_event(self, OrigAudio.EV_DEATH)
+	# DH2-NO2-5 [E]: ausgeblendete Figur (NORMANDY2 end_killer: FRM_SetOn(0) + HUMAN_Kill) stirbt spurlos – kein Laut, keine
+	# Blutlache (BloodFx überspringt Leichen mit _blood_pool), kein Körperfall
+	var hidden := not is_visible_in_tree() and EnemyBrain.no2a_on()
+	if hidden:
+		set_meta("_blood_pool", true)
+	# DH2-K2 [B] Lautwahl 0x5A2615: Art 10 (Ertrinken) stumm, Art 11 (Kehlschnitt) 116, Kopftreffer stumm, sonst 115
+	if int(get_meta("_dmg_kind", 0)) == 10 or hidden:
+		pass
+	elif String(get_meta("death_kind", "")) == "throat":
+		OrigAudio.speak_event(self, OrigAudio.EV_DYING)
+	elif not head_kill:
+		OrigAudio.speak_event(self, OrigAudio.EV_DEATH)
 	var me: WeakRef = weakref(self)      # 0.12.2: Leiche kann vorher frei sein (Respawn/Kartenwechsel) / may be freed first
 	get_tree().create_timer(0.7, false).timeout.connect(func():
 		var o = me.get_ref()
-		if o != null and is_instance_valid(o) and o.is_inside_tree():
+		if o != null and is_instance_valid(o) and o.is_inside_tree() and not hidden:
 			OrigAudio.play_group(OrigAudio.CAT_STEP, OrigAudio.STEP_BODYFALL, o.global_position))
 	died.emit(self)
 	Events.soldier_died.emit(self, attacker)

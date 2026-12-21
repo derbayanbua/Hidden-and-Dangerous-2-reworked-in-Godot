@@ -97,6 +97,19 @@ func _run() -> void:
 		and (cs.find_child("Rule_maxp", true, false) as LineEdit).text == "8", "SERVER ERSTELLEN zeigt Name, Stil und Regeln des Formulars")
 	check(lm._cls.item_count == MpClasses.COUNT and lm._cls.get_item_text(MpClasses.DEFAULT) == tr(MpClasses.NAMES[MpClasses.DEFAULT]),
 		"Klassenauswahl mit den 7 MP-Klassen")
+	# U-2: Bildlaufleisten SERVER ERSTELLEN (Kartenliste, Regeln) – Mausrad, Klick, Ziehen
+	var bars := [["Maps", func() -> int: return cs.map_scroll, cs.lan._style_maps().size() - cs.MAP_ROWS],
+		["Rules", func() -> int: return cs.scroll, cs.rows.size() - cs.ROWS]]
+	for b in bars:
+		var res := ""
+		if int(b[2]) > 0:
+			res = await TestKit.scroll_probe(cs, b[0], b[1], int(b[2]))
+		check(res == "", "SERVER ERSTELLEN: Bildlaufleiste %s bedienbar (Rad, Klick, Ziehen)" % b[0],
+			res if res != "" else "max %d" % int(b[2]))
+	cs.scroll = 0
+	cs.map_scroll = 0
+	cs.build()
+	await frames(2)
 	check(await click(cs.find_child("HostButton", true, false)), "„%s“ angeklickt" % SAS.text(2357, "START"))
 	check(Net.is_online and multiplayer.is_server(), "Server läuft", Net.last_error)
 	# Ladebildschirm (Original loader.4ds) mit Fortschrittsbalken während des Hintergrundladens

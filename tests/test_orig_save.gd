@@ -151,9 +151,19 @@ func _phase_a1(m: OrigMission) -> void:
 	isolate_enemies([])
 	var hale := m.squad.leader()
 	rpos = rebel.global_position
-	hale.global_position = rpos + Vector3(0, 1.0, 25)
+	# auf Boden stellen: 25 m südlich keine Kollision → Sturz durch die Welt, seit DH2-T2c V-2 tödlich (Untergrenze)
+	var q25 := rpos + Vector3(0, 0, 25)
+	var g25 := hale.get_world_3d().direct_space_state.intersect_ray(
+		PhysicsRayQueryParameters3D.create(q25 + Vector3.UP * 30.0, q25 + Vector3.DOWN * 30.0, 1))
+	if g25.is_empty():
+		q25 = rpos + Vector3(25, 0, 0)
+		g25 = hale.get_world_3d().direct_space_state.intersect_ray(
+			PhysicsRayQueryParameters3D.create(q25 + Vector3.UP * 30.0, q25 + Vector3.DOWN * 30.0, 1))
+	hale.global_position = (g25.position as Vector3) + Vector3.UP * 0.3 if not g25.is_empty() else rpos + Vector3(0, 1.0, 25)
+	hale.velocity = Vector3.ZERO
 	await seconds(6.0)
 	hale.global_position = rebel.global_position + Vector3(0, 1.0, 3.5)
+	hale.velocity = Vector3.ZERO
 	await seconds(12.0)
 	var greet := rt.text(1990214)
 	check(said.has(greet), "Sygurd begrüßt den Trupp", greet)

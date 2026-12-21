@@ -295,6 +295,10 @@ const NAV_TILE_BORDER := 2.0
 var _nav_pending := 0
 var _nav_regions: Array[NavigationRegion3D] = []
 var _nav_queue: Array = []
+## DH2-T2c V-2 [E]: Untergrenze = tiefster Punkt der Navmesh-Quellgeometrie − 50 m; darunter stirbt eine Figur wie bei
+## einem Sturz (Soldier._check_kill_floor). −INF bis zum ersten Einlesen = keine Grenze.
+const KILL_FLOOR_DEPTH := 50.0
+var kill_floor_y := -INF
 
 
 func _bake_tiles(nm: NavigationMesh) -> void:
@@ -323,6 +327,7 @@ func _bake_tiles(nm: NavigationMesh) -> void:
 	var src := NavigationMeshSourceGeometryData3D.new()
 	NavigationServer3D.parse_source_geometry_data(nm, src, nav_region)
 	var box := src.get_bounds()
+	kill_floor_y = box.position.y - KILL_FLOOR_DEPTH if String(Game.cli.get("kill_floor", "1")) != "0" else -INF   # --kill_floor=0 = Stand vor T2c
 	# Navigationskarte gehört zur Welt des Hauptfensters und bleibt über Kartenwechsel bestehen → immer setzen
 	NavigationServer3D.map_set_cell_size(nav_region.get_navigation_map(), nm.cell_size)
 	var tiled := (box.size.x / nm.cell_size) * (box.size.z / nm.cell_size) > NAV_MAX_COLUMNS or Game.cli.has("nav_tiles")

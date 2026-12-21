@@ -209,6 +209,29 @@ func _run() -> void:
 	await frames(2)
 	check(scr.find_child("Pool%d" % SAS.store_indices()[0], true, false) != null and scr.find_child("PoolRight", true, false) != null,
 		"Teamauswahl: Porträtstreifen mit Bildlauf")
+	# Bildlaufleiste selbst: Klick ans rechte Ende blättert ganz nach hinten, Mausrad einen Schritt zurück
+	var sb := scr.find_child("Scroll_sliderbase", true, false) as Control
+	var pool_max := SAS.store_indices().size() - scr.POOL_PHOTOS.size()
+	if sb == null:
+		check(pool_max <= 0, "Bildlaufleiste der Soldaten-Auswahl bedienbar", "keine Leiste bei %d Schritten" % pool_max)
+	else:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = true
+		ev.position = Vector2(sb.size.x - 1.0, sb.size.y * 0.5)
+		sb.gui_input.emit(ev)
+		await frames(2)
+		var at_end: int = scr.pool_ofs
+		ev = InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_WHEEL_UP
+		ev.pressed = true
+		(scr.find_child("Scroll_sliderbase", true, false) as Control).gui_input.emit(ev)
+		await frames(2)
+		check(at_end == pool_max and scr.pool_ofs == pool_max - 1, "Bildlaufleiste der Soldaten-Auswahl bedienbar (Klick, Mausrad)",
+			"%d / %d von %d" % [at_end, scr.pool_ofs, pool_max])
+		scr.pool_ofs = 0
+		scr.show_team()
+		await frames(2)
 	var info_b := scr.find_child("Info", true, false) as Button
 	if info_b:
 		info_b.pressed.emit()

@@ -563,7 +563,9 @@ func _equip_panel() -> void:
 	hit(rect("item00").merge(rect("item07")), _inv_area_click, "InvArea", true)
 	_column(cols[0], POCKET_BOXES, pocket_ofs)
 	_column(cols[1], PACK_BOXES, pack_ofs)
-	draw_frames(["scroll13", "normal13", "scroll14", "normal14"])
+	# U-2: Schieber an der Position (vorher fest oben) + Rad/Klick/Ziehen, Rahmen wie SAS-Bildschirm
+	_col_bar("scroll13", "normal13", "sliderbase12", pocket_ofs, maxi((cols[0] as Array).size() - 4, 0), "pockets")
+	_col_bar("scroll14", "normal14", "sliderbase13", pack_ofs, maxi((cols[1] as Array).size() - 4, 0), "pack")
 	orig_button("barrow up23", "", _scroll_col.bind("pockets", -1), pocket_ofs > 0, "PocketsUp")
 	orig_button("barrow down23", "", _scroll_col.bind("pockets", 1), pocket_ofs < (cols[0] as Array).size() - 4, "PocketsDown")
 	orig_button("barrow up24", "", _scroll_col.bind("pack", -1), pack_ofs > 0, "PackUp")
@@ -592,6 +594,15 @@ func _column(entries: Array, boxes: Array, ofs: int) -> void:
 			if sel_inv == "item:%d" % id:
 				draw_frame("selhands", rect(boxes[i]).position - rect("hands").position)
 			hit(rect(boxes[i]), _inv_item_click.bind(id), "Inv%d" % id, true)
+
+
+func _col_bar(bar: String, knob: String, base: String, pos: int, mx: int, which: String) -> void:
+	draw_frame(bar)
+	var b := rect(base)
+	var k := rect(knob)
+	var frac: float = 0.0 if mx <= 0 else clampf(float(pos) / mx, 0.0, 1.0)
+	draw_frame(knob, Vector2(0, b.position.y + (b.size.y - k.size.y) * frac - k.position.y))
+	SasScreen.scroll_hit(stage, b, k.size.y, true, pos, mx, func(v: int): _scroll_col(which, v - pos), base)
 
 
 func _scroll_col(which: String, d: int) -> void:
@@ -781,6 +792,7 @@ func _scroll_knob(pos: float, mx: float) -> void:
 	var k := rect("normal110")
 	var frac: float = 0.0 if mx <= 0.0 else clampf(pos / mx, 0.0, 1.0)
 	draw_frame("normal110", Vector2(b.position.x + (b.size.x - k.size.x) * frac - k.position.x, 0))
+	SasScreen.scroll_hit(stage, b, k.size.x, false, int(pos), int(mx), func(v: int): _scroll_figures(v - fig_ofs), "Figures")   # U-2
 
 
 func _scroll_figures(d: int) -> void:

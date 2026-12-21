@@ -514,13 +514,15 @@ func speech_file(id: int) -> String:
 	return german_file(id)
 
 
-## Sprach-Ereignis einer Figur (zufällige Aufnahme des Satzes). cooldown: Mindestabstand je Sprecher in s.
-## Rückgabe: Dauer in s (0 = nichts gespielt).
+## Sprach-Ereignis einer Figur (zufällige Aufnahme des Satzes). cooldown: Sperre dieses Ereignisses je Sprecher in s
+## (Original 0x5882F0/0x5AFD10 [B]); dazu sperrt jede Ansage den Sprecher 1 s bzw. bis zum Ende der Aufnahme
+## (Gehirn+0xB8 = 1000 [B], Einheit ms [P]). cooldown 0 übergeht beide Sperren. Rückgabe: Dauer in s (0 = nichts gespielt).
 func speak_event(s: Node3D, event: int, cooldown := 0.0, set_idx := -1) -> float:
 	if s == null or not is_instance_valid(s):
 		return 0.0
 	var now := Time.get_ticks_msec() / 1000.0
-	if cooldown > 0.0 and float(s.get_meta("_speech_until", -1.0)) > now:
+	var locks: Dictionary = s.get_meta("_speech_locks", {})
+	if cooldown > 0.0 and (float(s.get_meta("_speech_until", -1.0)) > now or float(locks.get(event, -1.0)) > now):
 		return 0.0
 	if set_idx < 0:
 		set_idx = voice_set_of(s)
@@ -534,7 +536,9 @@ func speak_event(s: Node3D, event: int, cooldown := 0.0, set_idx := -1) -> float
 		return 0.0
 	var dur: float = p.stream.get_length()
 	LipSync.start(s, file, p)   # B-052 Gesichtsanimation
-	s.set_meta("_speech_until", now + maxf(cooldown, dur))
+	s.set_meta("_speech_until", now + maxf(1.0, dur))
+	locks[event] = now + cooldown
+	s.set_meta("_speech_locks", locks)
 	_record("speech", set_idx, event, file)
 	return dur
 

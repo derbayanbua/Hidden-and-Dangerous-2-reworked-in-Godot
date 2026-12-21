@@ -255,6 +255,7 @@ func build() -> void:
 		var h := maxf(18.5, base.size.y * ROWS / n)
 		var y := base.position.y + (base.size.y - h) * scroll / maxf(n - ROWS, 1)
 		draw_frame("normal09", Vector2(0, y - rect("normal09", Rect2(81.5, 283.2, 33.2, 18.5)).position.y))
+		SasScreen.scroll_hit(stage, base, h, true, scroll, n - ROWS, func(v: int): _scroll(v - scroll), "Servers")   # U-2
 	orig_button("barrow up", "", func(): _scroll(-1), scroll > 0, "ScrollUp")
 	orig_button("barrow down", "", func(): _scroll(1), scroll < n - ROWS, "ScrollDown")
 	var list := Control.new()

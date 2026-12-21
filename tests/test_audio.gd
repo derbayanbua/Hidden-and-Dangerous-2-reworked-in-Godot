@@ -147,4 +147,78 @@ func _run() -> void:
 	for bus in ["Music", "SFX", "Voice"]:
 		check(AudioServer.get_bus_index(bus) >= 0, "Audiobus %s (Lautstärke-Regler)" % bus)
 	check(not Effects.has_method("_synth_shot"), "Keine synthetisierten Klänge mehr")
+	_check_speech_locks(m, e, s)
 	_finish()
+
+
+## Restsperre eines Sprachereignisses in s (K-1: Sperre je Ereignis)
+func _lock_left(x: Node3D, ev: int) -> float:
+	return float((x.get_meta("_speech_locks", {}) as Dictionary).get(ev, 0.0)) - Time.get_ticks_msec() / 1000.0
+
+
+func _speech_free(x: Node3D) -> void:
+	x.set_meta("_speech_until", -1.0)
+	x.remove_meta("_speech_locks")
+
+
+## K-1..K-3 (docs/GAP_REA_2026-12-14_klang.md): Sperren je Ereignis + Sprecher, Schmerz/Tod, Gegnerrufe
+func _check_speech_locks(m: Mission, e: Soldier, victim: Soldier) -> void:
+	OrigAudio.history.clear()
+	var eb := e.get_node("EnemyBrain") as EnemyBrain
+	var spoke := func(ev: int) -> int: return OrigAudio.played_count("speech", -1, ev)
+	# K-1 + K-3: „Ich sehe ihn“ 10 s, danach Sprecher ≥ 1 s gesperrt, anderes Ereignis nur durch die Sprechersperre
+	_speech_free(e)
+	eb._shout_cooldown = 0.0
+	eb._shout(e.global_position)
+	check(spoke.call(OrigAudio.EV_E_SEE) == 1 and absf(_lock_left(e, OrigAudio.EV_E_SEE) - 10.0) < 0.3,
+		"K-3: Ruf 121 mit Ereignissperre 10 s", "%.2f" % _lock_left(e, OrigAudio.EV_E_SEE))
+	check(OrigAudio.speak_event(e, OrigAudio.EV_E_KILLED, 8.0) == 0.0, "K-1: Sprecher nach einer Ansage ≥ 1 s gesperrt")
+	e.set_meta("_speech_until", -1.0)
+	eb._on_any_death(victim, e)
+	check(spoke.call(OrigAudio.EV_E_KILLED) == 1 and absf(_lock_left(e, OrigAudio.EV_E_KILLED) - 8.0) < 0.3,
+		"K-3: Ruf 118 trotz gesperrtem 121 (Sperre je Ereignis), 8 s", "%.2f" % _lock_left(e, OrigAudio.EV_E_KILLED))
+	e.set_meta("_speech_until", -1.0)
+	check(OrigAudio.speak_event(e, OrigAudio.EV_E_SEE, 10.0) == 0.0 and OrigAudio.speak_event(e, OrigAudio.EV_E_SEE) > 0.0,
+		"K-1: 121 bleibt gesperrt, Sperre 0 übergeht sie")
+	# K-3: 122 mit 5 s; 123 („nichts“) nur mit --enemy_calls=old
+	_speech_free(e)
+	eb.state = EnemyBrain.State.GUARD
+	eb.set_state(EnemyBrain.State.INVESTIGATE)
+	check(spoke.call(OrigAudio.EV_E_SUSPICIOUS) == 1 and absf(_lock_left(e, OrigAudio.EV_E_SUSPICIOUS) - 5.0) < 0.3,
+		"K-3: Ruf 122 mit Ereignissperre 5 s", "%.2f" % _lock_left(e, OrigAudio.EV_E_SUSPICIOUS))
+	e.set_meta("_speech_until", -1.0)
+	eb.set_state(EnemyBrain.State.GUARD)
+	check(spoke.call(OrigAudio.EV_E_NOTHING) == 0, "K-3: Ruf 123 ohne Original-Aufrufer bleibt stumm")
+	Game.cli["enemy_calls"] = "old"
+	eb.set_state(EnemyBrain.State.INVESTIGATE)
+	e.set_meta("_speech_until", -1.0)
+	eb.set_state(EnemyBrain.State.GUARD)
+	Game.cli.erase("enemy_calls")
+	check(spoke.call(OrigAudio.EV_E_NOTHING) == 1, "K-3: --enemy_calls=old schaltet 123 wieder zu")
+	# K-2: Schmerz 200 ms, Tod durch Kopftreffer stumm, sonst Todesschrei
+	var es: Array = m.enemies
+	var v1: Soldier = es[1]
+	var v2: Soldier = es[2]
+	_speech_free(v1)
+	v1.apply_hit(1.0, &"torso", null, Vector3.FORWARD)
+	check(spoke.call(OrigAudio.EV_HURT) == 1 and _lock_left(v1, OrigAudio.EV_HURT) > 0.1 and _lock_left(v1, OrigAudio.EV_HURT) <= 0.2,
+		"K-2: Schmerzlaut 117 mit Sperre 200 ms", "%.3f" % _lock_left(v1, OrigAudio.EV_HURT))
+	v1.apply_hit(100000.0, &"head", null, Vector3.FORWARD)
+	check(not v1.alive and spoke.call(OrigAudio.EV_DEATH) == 0, "K-2: tödlicher Kopftreffer ohne Todesschrei")
+	check(not OrigAudio.speech_ids(OrigAudio.voice_set_of(v2), OrigAudio.EV_DEATH).is_empty(), "Gegner-Sprachsatz hat Todesschreie 115")
+	v2.apply_hit(100000.0, &"torso", null, Vector3.FORWARD)
+	check(not v2.alive and spoke.call(OrigAudio.EV_DEATH) == 1, "K-2: tödlicher Rumpftreffer mit Todesschrei 115")
+	# DH2-K2: Kehlschnitt (Art 11) → 116 statt 115, Ertrinken (Art 10) stumm (hd2.exe 0x5A2615)
+	var v3: Soldier = es[3]
+	var v4: Soldier = es[4]
+	_speech_free(v3)
+	_speech_free(v4)
+	check(not OrigAudio.speech_ids(OrigAudio.voice_set_of(v3), OrigAudio.EV_DYING).is_empty(), "Gegner-Sprachsatz hat 116")
+	v3.set_meta("death_kind", "throat")     # wie Soldier._melee_strike von hinten
+	v3.apply_hit(100000.0, &"torso", null, Vector3.FORWARD)
+	check(not v3.alive and spoke.call(OrigAudio.EV_DYING) == 1 and spoke.call(OrigAudio.EV_DEATH) == 1,
+		"K-2: Kehlschnitt spielt 116, keinen Todesschrei 115")
+	v4.set_meta("_dmg_kind", 10)            # wie Soldier beim Ertrinken
+	v4.die(null)
+	check(not v4.alive and spoke.call(OrigAudio.EV_DEATH) == 1 and spoke.call(OrigAudio.EV_DYING) == 1,
+		"K-2: Ertrinken ohne Laut")

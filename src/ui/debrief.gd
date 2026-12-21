@@ -110,6 +110,7 @@ func _soldier_panel() -> void:
 	var k := rect("normal09")
 	var frac: float = 0.0 if n <= 1 else float(member_i) / float(n - 1)
 	draw_frame("normal09", Vector2(0, b.position.y + (b.size.y - k.size.y) * frac - k.position.y))
+	SasScreen.scroll_hit(stage, b, k.size.y, true, member_i, n - 1, func(v: int): _scroll_member(v - member_i), "Soldier")   # U-2
 	orig_button("barrow up", "", _scroll_member.bind(-1), member_i > 0, "SoldierUp")
 	orig_button("barrow down", "", _scroll_member.bind(1), member_i < n - 1, "SoldierDown")
 	if n == 0:

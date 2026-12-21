@@ -15,9 +15,10 @@ func _pick_id() -> String:
 	return ""
 
 
+## DH2-K1: fehlendes Ziel zählt 0 (en07 hat kein m0_2, der Exporter lässt wirkungslose Ziele weg)
 func _w(mi: MeshInstance3D, nm: String) -> float:
 	var i := mi.find_blend_shape_by_name(nm)
-	return mi.get_blend_shape_value(i) if i >= 0 else -1.0
+	return mi.get_blend_shape_value(i) if i >= 0 else 0.0
 
 
 func _run() -> void:

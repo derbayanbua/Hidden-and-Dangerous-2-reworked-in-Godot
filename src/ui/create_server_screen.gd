@@ -124,6 +124,7 @@ func _scrollbar(base: Array, thumb: String, up: String, down: String, n: int, vi
 		var h := maxf(t.size.y, b.size.y * vis / n)
 		var y := b.position.y + (b.size.y - h) * pos / maxf(n - vis, 1)
 		draw_frame(thumb, Vector2(0, y - t.position.y))
+		SasScreen.scroll_hit(stage, b, h, true, pos, n - vis, func(v: int): cb.call(v - pos), tag)   # U-2: Rad/Klick/Ziehen
 	orig_button(up, "", cb.bind(-1), pos > 0, tag + "Up")
 	orig_button(down, "", cb.bind(1), pos < n - vis, tag + "Down")
 

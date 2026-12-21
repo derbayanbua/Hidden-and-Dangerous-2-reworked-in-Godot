@@ -78,6 +78,24 @@ func _run() -> void:
 		var idone := func() -> bool: return Net.scan_kind == ""
 		check(await wait_for(idone, 10.0), "Abfrage beendet")
 	br.toggle_favorites()
+	# U-2: Bildlaufleiste des Serverbrowsers mit 20 Einträgen (Internetliste) – Mausrad, Klick, Ziehen
+	var ml0: Array = br.master_list
+	var fake: Array = []
+	for i in 20:
+		fake.append({"name": "S%02d" % i, "key": "10.0.0.%d:%d" % [i + 1, Net.PORT], "ip": "10.0.0.%d" % (i + 1), "port": Net.PORT,
+			"mode": 0, "ping": 30, "players": 0, "max": 8, "ded": false, "pw": false, "tag": Net.PROTOCOL,
+			"ver": String(ProjectSettings.get_setting("application/config/version"))})
+	br.master_list = fake
+	br.scroll = 0
+	br.build()
+	await frames(2)
+	var bmx := br.entries.size() - br.ROWS
+	var bres: String = await TestKit.scroll_probe(br, "Servers", func() -> int: return br.scroll, bmx)
+	check(bmx > 0 and bres == "", "Serverbrowser: Bildlaufleiste bedienbar (Rad, Klick, Ziehen)", bres if bres != "" else "max %d" % bmx)
+	br.master_list = ml0
+	br.scroll = 0
+	br.build()
+	await frames(2)
 	var bb: Button = br.find_child("BackButton", true, false)
 	check(bb != null, "Browser: ZURÜCK (T2313)")
 	if bb:
@@ -594,7 +612,57 @@ func _run() -> void:
 		"SPIEL-INFO: Server-Info und Spielregeln (T2571–2592)", itxt.substr(0, 80))
 	check(gi.find_child("Player0", true, false) != null and gi.find_child("Team_allied", true, false) != null,
 		"SPIEL-INFO: TEAM-STATUS und SPIELER-STATUS")
+	# U-2: Spielerliste mit 40 Einträgen – Schieber und Bildlaufleiste bedienbar (Rad, Klick, Ziehen)
+	var many: Array = []
+	for i in 40:
+		many.append(["P%02d" % i, i % 2, i, 40 - i, false, ""])
+	gi.info["plist"] = many
+	gi.list_ofs = 0
+	gi.build()
+	await frames(2)
+	var gmx := many.size() - gi._rows
+	var gres: String = await TestKit.scroll_probe(gi, "Players", func() -> int: return gi.list_ofs, gmx)
+	check(gmx > 0 and gres == "", "SPIEL-INFO: Bildlaufleiste der Spielerliste bedienbar", gres if gres != "" else "max %d" % gmx)
 	gi.queue_free()
+	# U-2: SPIELER-SETUP – Porträtstreifen (waagrecht) und Taschen/Rucksack (senkrecht)
+	var ps := PlayerSetupScreen.new()
+	get_tree().root.add_child(ps)
+	ps.open(String(Game.MP_MAPS[0]) if not Game.MP_MAPS.is_empty() else "")
+	await frames(2)
+	var fmx := Net.figure_ids().size() - 4
+	var fres: String = await TestKit.scroll_probe(ps, "Figures", func() -> int: return ps.fig_ofs, fmx)
+	check(fmx > 0 and fres == "", "SPIELER-SETUP: Porträtstreifen-Leiste bedienbar", fres if fres != "" else "max %d" % fmx)
+	# Taschen/Rucksack: sechs weitere Gegenstandsarten, damit eine Spalte mehr als 4 Einträge hat (nur Anzeige, kein Netz)
+	var inv0: Dictionary = ps.inv.duplicate(true)
+	var its: Array = ps.inv.get("items", [])
+	for id in [53, 59, 68, 229, 231, 243]:
+		its.append([id, 1])
+	ps.inv["items"] = its
+	ps.build()
+	await frames(2)
+	var col_bars := 0
+	for cb2 in [["sliderbase12", "pocket_ofs", "Taschen"], ["sliderbase13", "pack_ofs", "Rucksack"]]:
+		var pbar := ps.find_child("Scroll_" + cb2[0], true, false) as Control
+		if pbar == null:
+			continue
+		col_bars += 1
+		# Maximum (Einträge − 4): nach Klick ans Ende ablesen, dann vollständige Probe ab 0
+		var cl := InputEventMouseButton.new()
+		cl.button_index = MOUSE_BUTTON_LEFT
+		cl.pressed = true
+		cl.position = pbar.size
+		pbar.gui_input.emit(cl)
+		await frames(2)
+		var pmx := int(ps.get(cb2[1]))
+		ps.set(cb2[1], 0)
+		ps.build()
+		await frames(2)
+		var pres: String = await TestKit.scroll_probe(ps, cb2[0], func() -> int: return int(ps.get(cb2[1])), pmx)
+		check(pmx > 0 and pres == "", "SPIELER-SETUP: %s-Leiste bedienbar" % cb2[2], pres if pres != "" else "max %d" % pmx)
+	check(col_bars > 0, "SPIELER-SETUP: Taschen/Rucksack mit mehr als 4 Einträgen haben eine Bildlaufleiste",
+		str(SAS.split_items(ps.inv).map(func(c): return (c as Array).size())))
+	ps.inv = inv0
+	ps.queue_free()
 	Net.leave(false)
 	var srv := [{"name": "A", "mode": 0, "ping": 30, "players": 0, "max": 8, "ded": false, "pw": false, "tag": Net.PROTOCOL,
 			"ver": String(ProjectSettings.get_setting("application/config/version"))},

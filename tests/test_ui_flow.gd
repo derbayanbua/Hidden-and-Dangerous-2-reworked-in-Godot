@@ -314,6 +314,20 @@ func _run() -> void:
 		"Vorlagenliste: eigene Vorlagen „Leer 1…6“")
 	scr.queue_free()
 
+	# --- U-2: Nachbesprechung – Bildlauf über die Teammitglieder (Mausrad, Klick, Ziehen) ---
+	var lr0: Dictionary = Game.last_result
+	var mem: Array = []
+	for i in 4:
+		mem.append({"idx": i, "name": "Soldat %d" % i, "rank": 0, "stats": {}, "gains": {}})
+	Game.last_result = {"success": false, "mission": "", "sas": {"members": mem}}
+	var deb = load("res://src/ui/debrief.gd").new()
+	get_tree().root.add_child(deb)
+	await frames(2)
+	var dres: String = await TestKit.scroll_probe(deb, "Soldier", func() -> int: return deb.member_i, mem.size() - 1)
+	check(dres == "", "Nachbesprechung: Bildlaufleiste der Teammitglieder bedienbar (Rad, Klick, Ziehen)", dres)
+	deb.queue_free()
+	Game.last_result = lr0
+
 	# --- Mehrspieler SPIELER-SETUP: Figurwahl (mit lokalen Helden, falls vorhanden) ---
 	var ps := PlayerSetupScreen.new()
 	get_tree().root.add_child(ps)

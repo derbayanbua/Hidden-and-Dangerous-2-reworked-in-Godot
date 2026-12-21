@@ -27,6 +27,7 @@ func _prep(s: Soldier, p: Vector3, hear: float) -> EnemyBrain:
 	b.enabled = true
 	b.script_control = false
 	b.suspended = false
+	b.events_enabled = true        # wacher Posten: Schläfer-Skripte haben HUMAN_SETEVENTS(false) (NO-3: dann taub)
 	b.patrol_points = PackedVector3Array()
 	b.home_pos = s.global_position
 	b.stop_moving()

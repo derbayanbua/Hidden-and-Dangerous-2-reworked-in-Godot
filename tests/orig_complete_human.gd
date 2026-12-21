@@ -84,6 +84,83 @@ func _on_physics_frame() -> void:
 				teleports.append(line)
 				print("LOESER-M SKRIPT-TELEPORT ", line)
 		_last[s] = p
+	if Game.cli.has("trace"):
+		_trace_tick()
+	if Game.cli.has("trace_squad"):
+		_trace_squad()
+
+
+## DH2-NO2b (--trace_squad=1): je Truppmitglied alle 5 s und bei Wechsel von Befehl/Laufziel – Lage, Befehl, Halteplatz,
+## Laufziel, Deckung, Ziel, Fahrzeug (wer bewegt den Kameraden?)
+var _sq_next := 0.0
+var _sq_last := {}
+func _trace_squad() -> void:
+	var due := game_time >= _sq_next
+	if due:
+		_sq_next = game_time + 5.0
+	for s in m.squad.members:
+		if not is_instance_valid(s):
+			continue
+		var b := s.get_node_or_null("SquadBrain") as SquadBrain
+		if b == null:
+			continue
+		var key := "%d|%s|%s|%s" % [b.order, _v(b._move_target), _v(b._cover), b.enabled]
+		if _sq_last.get(s) == key and not due:
+			continue
+		_sq_last[s] = key
+		if b._move_target.is_finite():
+			var pth := NavigationServer3D.map_get_path(s.get_world_3d().navigation_map, s.global_position, b._move_target, true)
+			var ln := 0.0
+			for k in range(1, pth.size()):
+				ln += pth[k - 1].distance_to(pth[k])
+			print("TRACESQ-WEG %s Luftlinie %.1f m Navweg %.1f m (%d Punkte) Ende %s" % [s.name,
+				s.global_position.distance_to(b._move_target), ln, pth.size(), _v(pth[pth.size() - 1]) if pth.size() > 0 else "-"])
+		print("TRACESQ %.1f s %s %s aktiv=%s | Befehl %s wartet=%s strikt=%s Plan %s | Halt %s | Laufziel %s | Deckung %s | Ziel %s Beschuss %.1f | Absicht %s v %s | Fzg %s Aktion %s | Gehirn an=%s"
+			% [game_time, s.name, _v(s.global_position), m.squad.members.find(s) == m.squad.active_index, SquadBrain.Order.keys()[b.order], b.awaiting_order,
+			b.strict_hold, b.plan, _v(b.hold_pos), _v(b._move_target), _v(b._cover),
+			String(b._target.name) if is_instance_valid(b._target) else "-", b._under_fire, _v(s.move_input), _v(s.velocity),
+			String(s.vehicle.name) if is_instance_valid(s.vehicle) else "-", b.action_kind, b.enabled])
+
+
+## V3-Sonde (--trace=name[,name]): alle 5 s Spielzeit und bei jedem Zustandswechsel eine Zeile TRACE je Gegner –
+## Lage, Gehirn-/Automaten-/Gefechtszustand mit Zielpunkten, Posten/Leine, Alarm, Flucht.
+var _trace_next := 0.0
+var _trace_last := {}
+func _trace_tick() -> void:
+	var due := game_time >= _trace_next
+	if due:
+		_trace_next = game_time + 5.0
+	for nm in String(Game.cli["trace"]).split(","):
+		var e := rt.actors.get(nm.to_upper()) as Soldier
+		if e == null or not is_instance_valid(e):
+			continue
+		var b := e.get_node_or_null("EnemyBrain") as EnemyBrain
+		if b == null:
+			continue
+		var fsm := "-" if b.orig_fsm == null else "%s tp%s mp%s" % [b.orig_fsm.state_name(), _v(b.orig_fsm.target_pos), _v(b.orig_fsm.move_point)]
+		var fi := "-" if b.orig_fight == null else "%s/%d tp%s mp%s" % [b.orig_fight.state_name(), b.orig_fight.task,
+			_v(b.orig_fight.target_pos), _v(b.orig_fight.move_point)]
+		var key := "%s|%s|%s" % [b.state_name(), fsm.get_slice(" ", 0), fi.get_slice(" ", 0)] if e.alive else "tot"
+		if _trace_last.get(nm) == key and (not due or key == "tot"):
+			continue
+		_trace_last[nm] = key
+		print("TRACE %.0f s %s %s lebt=%s | Gehirn %s Modus %d skript=%s zombie=%s susp=%s stat=%s | FSM %s | Gefecht %s | Posten %s (%.0f m) Leine %.0f | Laufziel %s | Unters. %s Alarmort %s A %.0f ms Stufe %.2f | Ziel %s | Flucht %s Moral %.0f Hände %s"
+			% [game_time, nm, _v(e.global_position), e.alive, b.state_name(), b.ai_mode, b.script_control, b.zombie_mode,
+			b.suspended, b.stationary, fsm, fi, _v(b.home_pos), e.global_position.distance_to(b.home_pos), b.leash_radius(),
+			_v(b._move_target), _v(b.investigate_pos), _v(b.alarm_pos), b.alert_ms, b.alert_level,
+			String(b.target.name) if is_instance_valid(b.target) else "-", _v(b._flee_goal), b.morale, b.surrendered])
+		if due and e.alive:
+			# V3b: Mechanik – läuft der Gehirntakt (Zeiten steigen?), wer bewegt die Figur (Absicht, Geschwindigkeit, Untergrund)
+			var fl := e.get_last_slide_collision()
+			print("TRACE2 %.0f s %s | Absicht %s v %s Boden %s Unterlage %s | Fzg %s Stellung %s Klettern %s | Gehirn an=%s phys=%s pm=%d Zustandszeit %.1f IllFire %.1f | Gefecht-Zeit %s"
+				% [game_time, nm, _v(e.move_input), _v(e.velocity), e.is_on_floor(),
+				String(fl.get_collider().name) if fl and fl.get_collider() else "-",
+				String(e.vehicle.name) if is_instance_valid(e.vehicle) else "-", String(e.mounted.name) if is_instance_valid(e.mounted) else "-",
+				e.is_climbing(), b.enabled, b.is_physics_processing(), b.process_mode, b._state_time, b._ill_fire_t,
+				"-" if b.orig_fight == null else "%.1f s T %.0f fertig %s" % [b.orig_fight._state_s, b.orig_fight.timer_ms, b.orig_fight.finished]])
+	if Game.cli.has("trace_until") and game_time > float(Game.cli["trace_until"]):
+		print("LOESER-M TRACE-Ende bei %.0f s" % game_time)
+		(Engine.get_main_loop() as SceneTree).quit(3)
 
 
 # --- Eingaben ---------------------------------------------------------------------------------------------------------
@@ -423,7 +500,13 @@ func _escape_water() -> int:
 			var p := s.global_position + Vector3(sin(a) * r, 0, cos(a) * r)
 			p.y = wl
 			var cp := NavigationServer3D.map_get_closest_point(_map(), p)
-			if cp.y - wl > 1.5 or cp.y - wl < -0.5 or Vector2(cp.x - p.x, cp.z - p.z).length() > 3.0:
+			# W1: nur Ufer zum Herauswaten (≤ 0,3 m über dem Wasser) – im Wasser gibt es kein Klettern (no1/nw1 Kaimauern
+			# 1,5–4,7 m: Pendeln zwischen zwei Mauerstücken)
+			if cp.y - wl > 0.3 or cp.y - wl < -0.5 or Vector2(cp.x - p.x, cp.z - p.z).length() > 3.0:
+				continue
+			# W1 no1: Netzpolygone auf Wasserhöhe ohne Weltboden (Pendeln zwischen zwei 4 m entfernten Punkten) – nur mit Boden
+			var fq := PhysicsRayQueryParameters3D.create(cp + Vector3.UP * 0.6, cp + Vector3.DOWN * 0.6, 1)
+			if s.get_world_3d().direct_space_state.intersect_ray(fq).is_empty():
 				continue
 			var d := Vector2(cp.x - s.global_position.x, cp.z - s.global_position.z).length()
 			if d < bd:
@@ -431,29 +514,56 @@ func _escape_water() -> int:
 				best = cp
 		if bd < INF:
 			break
+	# W1: Leiter mit Fuß im Wasser = Ausstieg wie im Original (NORMANDY m_n1_zebr01, NORWAY Strickleitern; anim.sav hat keinen
+	# Ausstiegsclip aus dem Wasser) – hinschwimmen, Benutzen-Taste
+	var ladder: Interactable = null
+	for l in t.get_tree().get_nodes_in_group("ladders"):
+		if l.get("at_top") == false and absf(float(l.bottom.y) - wl) < 1.6:
+			var dl := Vector2(l.global_position.x - s.global_position.x, l.global_position.z - s.global_position.z).length()
+			if dl < bd:
+				bd = dl
+				best = l.global_position
+				ladder = l
 	if bd == INF:
 		print("LOESER-M im Wasser: kein Ufer gefunden")
 		return await _explore_toward(s.global_position + Vector3(0, 5, 0), 20.0)
-	print("LOESER-M im Wasser bei %s → Ufer %s (%.0f m)" % [_v(s.global_position), _v(best), bd])
+	print("LOESER-M im Wasser bei %s → %s %s (%.0f m)" % [_v(s.global_position), ("Leiter " + String(ladder.name)) if ladder else "Ufer",
+		_v(best), bd])
 	var tt := 0.0
 	var prog_t := 0.0
 	var prog_best := INF
 	var detour := 0.0
 	var detour_dir := 1.0
-	while tt < 120.0 and (s.swimming or Vector2(best.x - s.global_position.x, best.z - s.global_position.z).length() > 1.0):
+	var stuck_n := 0
+	while tt < (400.0 if ladder else 120.0) and (s.swimming or Vector2(best.x - s.global_position.x, best.z - s.global_position.z).length() > 1.0):
 		var d := best - s.global_position
 		d.y = 0.0
+		if ladder and d.length() < 2.5 and pc.interact_target == ladder:
+			_release_all()
+			_press("interact")
+			for f in 20:
+				if await _step():
+					return 2
+			while s.is_climbing():
+				if await _step():
+					return 2
+			print("LOESER-M Leiter %s: %s" % [ladder.name, "oben" if not s.swimming else "noch im Wasser"])
+			return 0
 		if d.length() < 0.6:
 			break
 		# a3 Lauf 2: hing 15 min unter dem Steg (Pfeiler) – ohne Fortschritt 3 s lang seitlich ausweichen (±60°, 2 s)
 		if d.length() < prog_best - 0.5:
 			prog_best = d.length()
 			prog_t = 0.0
+			stuck_n = 0
 		prog_t += t.get_physics_process_delta_time()
 		if prog_t > 3.0:
 			prog_t = 0.0
-			detour = 2.0
-			detour_dir = -detour_dir
+			# W1: lange Schwimmwege (Leiter 180–250 m) um Felsen: Umweg je Fehlschlag länger, Seite erst nach zwei Versuchen wechseln
+			stuck_n += 1
+			detour = 2.0 + (stuck_n * 1.5 if ladder else 0.0)
+			if not ladder or stuck_n % 2 == 1:
+				detour_dir = -detour_dir
 		var yaw := atan2(-d.x, -d.z)
 		if detour > 0.0:
 			detour -= t.get_physics_process_delta_time()
@@ -461,6 +571,8 @@ func _escape_water() -> int:
 		s.look_yaw = yaw
 		s.look_pitch = 0.0
 		Input.action_press("move_forward")
+		if ladder:
+			Input.action_press("run")
 		if fmod(tt, 1.0) < t.get_physics_process_delta_time():
 			_press("stance_stand")
 		if await _step():
@@ -495,6 +607,19 @@ func _explore_toward(target: Vector3, max_t: float) -> int:
 		while tt < dur:
 			if await _step():
 				return 2
+			# V3 (T2b-Lauf: Trupp verließ beim Erkunden Richtung walker_guard_2 das Einsatzgebiet): Anführer in der Grenzzone →
+			# umkehren wie in go_to; nur Kameraden → zurückrufen (rückwärts trieb den Trupp im V3-Lauf erst hinaus)
+			_recall_if_members_out(s)
+			if _area and (int(_area.flags_at(s.global_position)) & 0x6000) != 0:
+				_release_all()
+				Input.action_press("move_back")
+				for f in 45:
+					if await _step():
+						return 2
+				_release_all()
+				_border_hit = true
+				print("LOESER-M Erkunden an der Einsatzgebietsgrenze abgebrochen bei %s" % _v(s.global_position))
+				return 1
 			var dt: float = t.get_physics_process_delta_time()
 			tt += dt
 			el += dt
@@ -513,6 +638,39 @@ func _explore_toward(target: Vector3, max_t: float) -> int:
 			fails += 1
 	print("LOESER-M Erkunden Ende bei %s (Abstand %.1f m)" % [_v(s.global_position), best])
 	return 0
+
+
+var _border_hit := false    # Erkunden an der Grenze abgebrochen bzw. Weg über die Grenze (NO2b) → go_to gibt das Ziel auf
+
+
+var _recall_t := -100.0
+
+
+## Kamerad (nicht der Anführer) in der Grenzzone 0x4000/0x2000 → „Mir folgen“ (höchstens alle 3 s), Anführer läuft weiter
+func _recall_if_members_out(lead: Soldier) -> void:
+	if _area == null:
+		_area = m.find_child("MissionArea", true, false)
+	if _area == null or not _area.has_method("team_flags") or game_time - _recall_t < 3.0:
+		return
+	if int(_area.team_flags()) & 0x6000 != 0 and int(_area.flags_at(lead.global_position)) & 0x6000 == 0:
+		_recall_t = game_time
+		_press("order_follow")
+		print("LOESER-M Kamerad an der Einsatzgebietsgrenze – zurückgerufen")
+
+
+## Weg führt durch die Außenzone 0x2000 (Ziel jenseits der Grenze); Probe je Meter, nur die Außenzone – die Warnzone
+## streifen auch Wege innerhalb des Gebiets
+func _path_crosses_border(path: PackedVector3Array) -> bool:
+	if _area == null or not _area.has_method("flags_at"):
+		return false
+	for i in range(1, path.size()):
+		var a := path[i - 1]
+		var b := path[i]
+		var n := maxi(1, int(a.distance_to(b)))
+		for j in n + 1:
+			if int(_area.flags_at(a.lerp(b, float(j) / n) + Vector3(0, 0.3, 0))) & 0x2000 != 0:
+				return true
+	return false
 
 
 ## Soldat steht nicht auf dem Navigationsnetz (nächster Netzpunkt > 0,8 m entfernt, z. B. auf einem Grenzkörper)
@@ -540,6 +698,7 @@ func go_to(target: Vector3, tol := 1.3, max_t := 240.0, label := "") -> int:
 	var stair_calls := 0
 	var climb_t := 0.0
 	_ramp_uses.clear()
+	_border_hit = false
 	while el < max_t:
 		if await _step():
 			return 2
@@ -547,6 +706,9 @@ func go_to(target: Vector3, tol := 1.3, max_t := 240.0, label := "") -> int:
 		el += dt
 		var s := _lead()
 		if s == null:
+			return 1
+		if _border_hit:
+			_blocker("%s jenseits der Einsatzgebietsgrenze – Erkunden abgebrochen bei %s" % [label, _v(s.global_position)])
 			return 1
 		if s.vehicle != null:
 			_press("interact")          # aussteigen
@@ -563,6 +725,7 @@ func go_to(target: Vector3, tol := 1.3, max_t := 240.0, label := "") -> int:
 		# wie ein Spieler bei der Warnung „Sie verlassen das Einsatzgebiet“ (Bit 0x4000) umkehren und das Ziel aufgeben
 		if _area == null:
 			_area = m.find_child("MissionArea", true, false)
+		_recall_if_members_out(s)
 		if _area and _area.has_method("flags_at") and (int(_area.flags_at(s.global_position)) & 0x6000) != 0:
 			_release_all()
 			Input.action_press("move_back")
@@ -626,6 +789,11 @@ func go_to(target: Vector3, tol := 1.3, max_t := 240.0, label := "") -> int:
 			var r := _query(s.global_position, target)
 			path = r.get_path()
 			owners = r.get_path_owner_ids()
+			if _path_crosses_border(path):
+				_release_all()
+				_border_hit = true
+				_blocker("%s: Weg führt über die Einsatzgebietsgrenze – aufgegeben bei %s" % [label, _v(s.global_position)])
+				return 1
 			# abseits des Netzes (z. B. auf einem Felsen): erst zum nächsten Netzpunkt laufen
 			idx = 1 if path.size() > 1 and Vector2(path[0].x - s.global_position.x, path[0].z - s.global_position.z).length() < 0.8 else 0
 			repath = 3.0
@@ -859,19 +1027,44 @@ func use(it: Interactable, walk := true) -> bool:
 		if r == 2:
 			return true
 	_release_all()
-	for k in 6:
+	var stand_tries := 0
+	var stack_taken := 0
+	for k in 6 + 12:
 		if not is_instance_valid(it):
 			return false
 		_face(it.global_position)
 		for f in 3:
 			if await _step():
 				return true
-		if pc.interact_target == it:
+		var got: Interactable = pc.interact_target
+		if got == it:
 			_press("interact")
 			for f in 4:
 				if await _step():
 					return true
 			return false
+		# AF4u: Haufen – das Spiel bietet zuerst den vordersten Gegenstand an (Wertung nach Abstand); wie ein Spieler erst ihn nehmen
+		if got is OrigInteractive.OrigWorldItem and it is OrigInteractive.OrigWorldItem and stack_taken < 12:
+			print("LOESER-M Haufen: erst %s aufheben (Ziel %s)" % [got.name, it.name])
+			stack_taken += 1
+			_press("interact")
+			for f in 4:
+				if await _step():
+					return true
+			continue
+		# AF4u: Sicht durch eine Wand verdeckt (Wegende hinter der Wand) → Standplatz mit freier Sicht anlaufen
+		if walk and stand_tries < 2 and not Interactable.sight_clear(_lead(), it):
+			var sp = _free_stand(it, stand_tries)
+			stand_tries += 1
+			if sp != null:
+				print("LOESER-M Benutzen %s: Sicht verdeckt, Standplatz %s" % [it.name, _v(sp)])
+				var r2: int = await go_to(sp, 0.35, 60.0, "Standplatz %s" % it.name)
+				if r2 == 2:
+					return true
+				_release_all()
+				continue
+		if k >= 6:
+			break
 		# näher heran
 		_face(it.global_position, false)
 		Input.action_press("move_forward")
@@ -883,6 +1076,28 @@ func use(it: Interactable, walk := true) -> bool:
 		_blocker("Benutzen nicht angeboten: %s bei %s (Abstand %.1f m, can_interact=%s)" % [it.name, _v(it.global_position),
 			_lead().global_position.distance_to(it.global_position), it.can_interact(_lead())])
 	return false
+
+
+## AF4u: Navmesh-Standplatz 0,8–1,6 m um das Objekt mit freier Sicht (Augenhöhe → Objekt, gleiche Regel wie
+## Interactable._ray_free), nächster zuerst; skip überspringt bereits versuchte. null = keiner.
+func _free_stand(it: Interactable, skip: int):
+	var s := _lead()
+	var map: RID = s.get_world_3d().navigation_map
+	var tgt: Vector3 = it.interact_point() if it.has_method("interact_point") else it.global_position
+	var excl: Array[RID] = s.exclude_rids()
+	for c in it.find_children("*", "CollisionObject3D", true, false):
+		excl.append((c as CollisionObject3D).get_rid())
+	var cand: Array = []
+	for r in [0.8, 1.2, 1.6]:
+		for i in 8:
+			var want := tgt + Basis(Vector3.UP, TAU * i / 8.0) * Vector3(0, 0, -r)
+			var p := NavigationServer3D.map_get_closest_point(map, want)
+			if Vector2(p.x - want.x, p.z - want.z).length() > 0.5:
+				continue
+			if Interactable._ray_free(s.get_world_3d().direct_space_state, p + Vector3.UP * 1.5, tgt + Vector3.UP * 0.15, excl):
+				cand.append(p)
+	cand.sort_custom(func(a, b): return a.distance_to(s.global_position) < b.distance_to(s.global_position))
+	return cand[skip] if skip < cand.size() else null
 
 
 # --- Kampf ---------------------------------------------------------------------------------------------------------
@@ -1029,6 +1244,9 @@ func _kill_objective_active() -> bool:
 	return false
 
 
+var _blind := {}            # Gegnername → Ankünfte ohne Sicht (Jagd)
+
+
 func _hunt_enemies() -> bool:
 	for k in 60:
 		var best: Soldier = null
@@ -1047,8 +1265,19 @@ func _hunt_enemies() -> bool:
 			return true
 		if await _fight_if_needed():
 			return true
-		if is_instance_valid(best) and best.alive and r == 1:
-			_prot[String(best.name).to_lower()] = true      # unerreichbar: nicht erneut anlaufen
+		# V1 a1: walker_guard_2 1 m daneben, aber 1 m höher auf Podest, ohne Sicht – 60× angelaufen
+		# V3 (T2b-Lauf: Undereground_guard_2 60× auf 6 m ohne Sicht): zweimal angekommen ohne Sicht → unerreichbar
+		var blind := is_instance_valid(best) and best.alive and r != 1 and not _visible(best)
+		var key := String(best.name).to_lower()
+		if blind:
+			_blind[key] = int(_blind.get(key, 0)) + 1
+		var high := blind and absf(best.global_position.y - _lead().global_position.y) > 0.8
+		if is_instance_valid(best) and best.alive and (r == 1 or high or int(_blind.get(key, 0)) >= 2):
+			if high:
+				print("LOESER-M Jagd auf %s: Höhenunterschied ohne Sicht – unerreichbar" % best.name)
+			elif r != 1:
+				print("LOESER-M Jagd auf %s: zweimal ohne Sicht angekommen – unerreichbar" % best.name)
+			_prot[key] = true      # unerreichbar: nicht erneut anlaufen
 	return false
 
 
@@ -1089,6 +1318,11 @@ func _follow_guides() -> bool:
 			var ra: int = await go_to(g.global_position, 1.2, 90.0, "Weg zum Führer %s" % g.name)
 			if ra == 2:
 				return true
+			if _border_hit:
+				# DH2-NO2b: Verbündeter jenseits der Grenze (NORMANDY2 Amik_tank_4) ist kein Führer – nächster, statt endlos
+				# neu anzusetzen (Löser stand 70 s am Start)
+				print("LOESER-M Führer %s jenseits der Einsatzgebietsgrenze – übersprungen" % g.name)
+				continue
 		t0 = game_time
 		last = g.global_position
 		var tick := game_time
@@ -1101,6 +1335,8 @@ func _follow_guides() -> bool:
 				var r: int = await go_to(g.global_position, 2.5, 30.0, "Führer %s" % g.name)
 				if r == 2:
 					return true
+				if _border_hit:
+					break
 			elif await _idle(1.0):
 				return true
 			total = game_time - t0
