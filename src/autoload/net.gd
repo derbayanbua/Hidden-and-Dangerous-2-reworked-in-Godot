@@ -1954,6 +1954,28 @@ func _spawn_blocked(id: int, why: String) -> void:
 		print("NET: Spieler %d nicht gespawnt: %s" % [id, why])
 
 
+var _spawn_recent := {}       ## Peer-ID -> zuletzt benutzte Spawnpunkte (Vector3)
+
+
+## Zufälliger Spawnpunkt aus cand: nicht besetzt (≤ 2 m), nicht in recent, Abstand zum nächsten Gegner mindestens 60 % des
+## besten verfügbaren (ab 60 m zählt jeder als sicher). Bleibt nichts übrig, entfällt erst recent, dann „nicht besetzt“.
+static func pick_spawn(cand: Array, foes: Array, others: Array, recent: Array) -> Dictionary:
+	var near := func(p: Dictionary, list: Array) -> float:
+		var d := 60.0
+		for q in list:
+			d = minf(d, (p["pos"] as Vector3).distance_to(q))
+		return d
+	var pool := cand.filter(func(p): return near.call(p, others) > 2.0)
+	if pool.is_empty():
+		pool = cand
+	var best := 0.0
+	for p in pool:
+		best = maxf(best, near.call(p, foes))
+	pool = pool.filter(func(p): return near.call(p, foes) >= best * 0.6)
+	var fresh := pool.filter(func(p): return near.call(p, recent) > 0.5)
+	return (pool if fresh.is_empty() else fresh).pick_random()
+
+
 func _server_spawn(id: int) -> void:
 	var m = Game.current_mission()
 	if m == null or not players.has(id):
@@ -2002,23 +2024,22 @@ func _server_spawn(id: int) -> void:
 	var pos := Vector3.ZERO
 	var yaw := 0.0
 	if not cand.is_empty():
-		# Spawnpunkt mit dem größten Abstand zum nächsten lebenden Gegner
-		var best := -1.0
-		for p in cand:
-			var d := 1e9
-			for pid in _soldiers:
-				var s: Soldier = _soldiers[pid]
-				if is_instance_valid(s) and s.alive and pid != id:
-					d = minf(d, (p["pos"] as Vector3).distance_to(s.global_position))
-			d += randf() * 5.0
-			if d > best:
-				best = d
-				pos = p["pos"]
-				yaw = float(p.get("yaw", 0.0))
-	if mode() == Mode.DEATHMATCH and not cand.is_empty():
-		var c: Dictionary = cand[randi() % cand.size()]      # Original: zufälliger freier Spawnpunkt
+		# Deathmatch (Original): zufälliger freier Spawnpunkt; sonst zufällig unter den Punkten mit sicherem Gegnerabstand.
+		# Die zuletzt benutzten Punkte des Spielers entfallen jeweils, solange andere frei sind.
+		var foes: Array = []
+		var others: Array = []
+		for pid in _soldiers:
+			var s: Soldier = _soldiers[pid]
+			if is_instance_valid(s) and s.alive and pid != id:
+				others.append(s.global_position)
+				if s.team != team:
+					foes.append(s.global_position)
+		var last: Array = _spawn_recent.get(id, [])
+		var c: Dictionary = pick_spawn(cand, [] if mode() == Mode.DEATHMATCH else foes, others, last)
 		pos = c["pos"]
 		yaw = float(c.get("yaw", 0.0))
+		last.append(pos)
+		_spawn_recent[id] = last.slice(-mini(4, cand.size() / 2)) if cand.size() > 1 else []
 	if mode() == Mode.COOP and not cand.is_empty():
 		# B-029: Kommando-Startplätze der Originalmission reihum (freien Platz vorziehen, bis 32 Versuche wie 0x69D6A0)
 		var c2: Dictionary = cand[coop.next_spawn(cand, _soldiers, id)]

@@ -72,10 +72,6 @@ func _model(name: String) -> Array:
 	return out
 
 
-## Modell → Materialschlüssel (LevelBuilder._mats) statt der flachen Vertexfarbe (Torrahmen aus Pack 17: Quader ohne UV)
-const MAT_OVERRIDE := {"erdgeschoss_tor_durchgang_8m": "c_wall"}
-
-
 ## skip: Teile, deren Knoten-/Meshname eine dieser Zeichenfolgen enthält, entfallen (z. B. Geschossboden)
 func place(name: String, xf: Transform3D, skip: Array = []) -> void:
 	var parts := _model(name)
@@ -103,10 +99,6 @@ func commit(parent: Node3D, lb: LevelBuilder) -> void:
 		var mmi := MultiMeshInstance3D.new()
 		mmi.name = "Kit_%s_%d" % [name, k]
 		mmi.multimesh = mm
-		# Modelle ohne Textur/UV (nur eine Vertexfarbe je Teil) wirken als flache Farbfläche → Burgmaterial (Welt-Triplanar)
-		var ov: String = MAT_OVERRIDE.get(name, "")
-		if ov != "" and lb._mats.has(ov):
-			mmi.material_override = lb._mats[ov]
 		parent.add_child(mmi)
 	var n := col.commit(parent, "KitCollision", lb, true)
 	n.add_to_group("castle_kit")
@@ -292,7 +284,7 @@ func tower(m: Node, id: String, c2: Vector2, inward: Vector2, base_y: float, bot
 	var b := frame(Vector3.ZERO, Vector2(inward.y, -inward.x), -inward)   # −Z zeigt in den Hof
 	var o := Vector3(c2.x, base_y, c2.y)
 	var own_floors := stairs or spiral
-	place("turm_quadratisch_sockel_8m", Transform3D(b, o))
+	place("turm_quadratisch_sockel_8m", Transform3D(b, o), ["treppenstein"])   # Boden unten eigen (Modellboden trägt Stufentextur)
 	place("turm_quadratisch_geschoss_8m", Transform3D(b, o + Vector3.UP * 4.0), ["treppenstein"] if own_floors else [])
 	place("turm_quadratisch_zinnen_8m", Transform3D(b, o + Vector3.UP * 8.0), ["treppenstein", "holz"] if own_floors else [])
 	if spiral and not _model("turm_wendeltreppe_stein").is_empty():
@@ -327,7 +319,7 @@ func tower(m: Node, id: String, c2: Vector2, inward: Vector2, base_y: float, bot
 		else:
 			_cbox(b, o, Vector3(0, lv + 2.0, -3.57), Vector3(6.28, 4.0, 0.86))
 		if lv == 0.0 or not stairs:
-			_cbox(b, o, Vector3(0, lv + 0.08, 0), Vector3(6.8, 0.16, 6.8))
+			_cbox(b, o, Vector3(0, lv + 0.08, 0), Vector3(6.8, 0.16, 6.8), "c_cobble", lv == 0.0)
 	if not stairs:
 		_cbox(b, o, Vector3(0, 11.92, 0), Vector3(6.65, 0.15, 6.65))
 	# Brüstung (Kollision) mit Lücke für die Leiter bei x 2,2–3,4 auf −Z

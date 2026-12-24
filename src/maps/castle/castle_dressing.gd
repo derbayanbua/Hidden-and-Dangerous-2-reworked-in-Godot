@@ -27,7 +27,7 @@ const STAIR_RUN := 0.3
 const STAIR_W := 1.2
 const LANDING := Vector2(2.0, 1.6)      # Länge entlang der Wand, Tiefe
 
-var stats := {"trees": 0, "hedges": 0, "lanterns": 0, "benches": 0, "stairs": 0, "cannonballs": 0, "fence_m": 0.0}
+var stats := {"trees": 0, "hedges": 0, "lanterns": 0, "benches": 0, "stairs": 0, "cannonballs": 0, "stones": 0, "fence_m": 0.0}
 var trees: Array = []          # Vector3 Stammfuß
 var stairs: Array = []         # {foot: Vector3, top: Vector3}
 var fence: Array = []          # [Vector3, Vector3] Zaunabschnitte
@@ -46,6 +46,7 @@ func build(r, m: Node) -> void:
 	_hedges(r, m)
 	_lanterns(r)
 	_benches(r)
+	_guard_stones(r)
 	_ditch_fence(r, m)
 	print("CASTLE_DRESSING ", stats, " Treppenplätze abgelehnt ", stair_reject)
 
@@ -79,11 +80,7 @@ func _trees(r, m: Node) -> void:
 			var sp: String = spec[1][int(_h(q, 7) * 997.0) % (spec[1] as Array).size()]
 			var key := "ez_%s_l" % sp if _h(q, 11) > 0.35 or sec == "F" else "ez_%s_m" % sp
 			if not templates.has(key):
-				# flache Laubkarten (volle Stufe): die Volumen-Büschel erschienen hier als weiße Kartenflächen (Kontrollbild baumpark)
-				var prev_clumps: int = EzTree._clumps
-				EzTree._clumps = 0
-				templates[key] = EzTree.load_template(key)
-				EzTree._clumps = prev_clumps
+				templates[key] = _template(key)
 			var tmpl: Node3D = templates[key]
 			if tmpl == null:
 				continue
@@ -151,7 +148,7 @@ func _hedges(r, m: Node) -> void:
 	# (c_hedge, tools/gen_castle_ground.py) auf abgerundetem Heckenkörper; lose Sträucher nur ohne diese Textur
 	var hm: StandardMaterial3D = r._lb_mats.get("c_hedge") as StandardMaterial3D
 	var cut: bool = hm != null and hm.albedo_texture != null
-	var vis := MeshBatch.new()
+	var vis := _hedge_mb
 	var tmpl: Node3D = null
 	if not cut and LibraryModels.enabled():
 		tmpl = LibraryModels.load_model("strauch_sommer_2")
@@ -225,6 +222,53 @@ func _hedges(r, m: Node) -> void:
 		tmpl.free()
 	if cut and vis.tri_count > 0:
 		vis.commit(holder, "CutHedges", m.lb, false, true)
+
+
+var _hedge_mb := MeshBatch.new()     # geschnittene Hecken (Garten + Wege), von _hedges gebaut
+
+
+## Garten: geschnittene Hecke bzw. Obstbaum (aus castle_real._build_garden)
+func garden_hedge(r, q: Vector2, d: Vector2) -> void:
+	_cut_hedge(r, _hedge_mb, q, d, 1.1)
+	r.kit.col.box(Transform3D(Basis(Vector3.UP, -d.angle()), Vector3(q.x, r.terrain.height(q.x, q.y) + 0.6, q.y)), Vector3(4.0, 1.2, 1.3), "c_wood", false, true)
+
+
+func garden_tree(m: Node, key: String, xf: Transform3D) -> void:
+	if not EzTree.enabled():
+		return
+	var t := _template(key)
+	if t:
+		m.dynamic_root.add_child(t)
+		t.transform = xf.scaled_local(Vector3.ONE * EzTree.model_scale(key, 0.95))
+
+
+## Baumvorlage mit flachen Laubkarten (die Volumen-Büschel erschienen hier als weiße Kartenflächen, Kontrollbild baumpark)
+func _template(key: String) -> Node3D:
+	var prev_clumps: int = EzTree._clumps
+	EzTree._clumps = 0
+	var t: Node3D = EzTree.load_template(key)
+	EzTree._clumps = prev_clumps
+	return t
+
+
+## Prellsteine: große runde Kiesel am Wegrand, alle ~11 m abwechselnd links/rechts
+func _guard_stones(r) -> void:
+	for sec in ["A", "B", "C", "D", "E"]:
+		var samples := _path_samples(r, sec, 11.0)
+		for k in samples.size():
+			var p: Vector2 = samples[k][0]
+			var q: Vector2 = p + (samples[k][1] as Vector2).orthogonal() * (3.0 if k % 2 == 0 else -3.0)
+			if not _side_ok(r, q, 0.7):
+				continue
+			var name := "nagelfluh_felsbrocken_0%d" % (1 + k % 4)
+			var bb: AABB = r.kit.model_aabb(name)
+			if bb.size.is_zero_approx():
+				return
+			var s := (0.55 + 0.25 * _h(q, 31)) / bb.size[bb.size.max_axis_index()]
+			var y: float = r.terrain.height(q.x, q.y)
+			r.kit.prop(name, Transform3D(Basis(Vector3.UP, _h(q, 37) * TAU).scaled(Vector3.ONE * s), Vector3(q.x, y - bb.position.y * s - 0.12, q.y)))
+			r._blocked.append([q, 0.8])
+			stats.stones += 1
 
 
 ## Geschnittene Hecke: Querschnitt mit abgerundeten Oberkanten, 4 m lang, entlang d; Fuß folgt dem Gelände (je Ende),

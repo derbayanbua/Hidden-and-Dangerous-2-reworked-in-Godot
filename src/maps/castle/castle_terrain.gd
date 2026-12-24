@@ -92,6 +92,20 @@ func height(x: float, z: float) -> float:
 	return h11 + (vh(i, j + 1) - h11) * (1.0 - tx) + (vh(i + 1, j) - h11) * (1.0 - tz)
 
 
+## Tunnel: Gelände unter dem Gebäude (Grundriss fp) längs a–b auf die Bodenlinie ya–yb abtragen, w = halbe Breite plus eine
+## Zellendiagonale (sonst ragen Dreiecke der Nachbarpunkte herein). Vor build() aufrufen.
+func carve(a: Vector2, b: Vector2, w: float, ya: float, yb: float, fp: PackedVector2Array) -> void:
+	var reach := w + cell * sqrt(2.0)
+	var r := Rect2(a, Vector2.ZERO).expand(b).grow(reach)
+	var d := (b - a).normalized()
+	for j in range(maxi(int((r.position.y - oz) / cell), 0), mini(int((r.end.y - oz) / cell) + 2, rows)):
+		for i in range(maxi(int((r.position.x - ox) / cell), 0), mini(int((r.end.x - ox) / cell) + 2, cols)):
+			var p := Vector2(ox + i * cell, oz + j * cell)
+			var t := (p - a).dot(d)
+			if t > 0.0 and t < a.distance_to(b) and absf((p - a).cross(d)) < reach and Geometry2D.is_point_in_polygon(p, fp):
+				h[j * cols + i] = minf(vh(i, j), lerpf(ya, yb, t / a.distance_to(b)) - 0.1)
+
+
 func normal_at(i: int, j: int) -> Vector3:
 	var dx := vh(i + 1, j) - vh(i - 1, j)
 	var dz := vh(i, j + 1) - vh(i, j - 1)
@@ -103,8 +117,17 @@ func extent() -> Rect2:
 
 
 ## Gelände in Kacheln bauen. full_rect: volle Auflösung + Kollision unter static_parent; sonst grob (Schritt 4) ohne
-## Kollision unter coarse_parent. material_fn(x, z) -> String wählt das Material je Gitterzelle (nur volle Auflösung).
-func build(static_parent: Node3D, coarse_parent: Node3D, lb: LevelBuilder, full_rect: Rect2, material_fn: Callable) -> Dictionary:
+## Kollision unter coarse_parent. weight_fn(x, z) -> Color = Bodenart je Zellmitte (Anteile des Bodenshaders „c_ground“); je
+## Gitterpunkt der Mittelwert der vier Nachbarzellen → weiche Übergänge statt Zacken im 2-m-Raster (nur volle Auflösung).
+func build(static_parent: Node3D, coarse_parent: Node3D, lb: LevelBuilder, full_rect: Rect2, weight_fn: Callable) -> Dictionary:
+	var cells := {}
+	var corner := func(i: int, j: int) -> Color:
+		var sum := Color(0, 0, 0, 0)
+		for o in [Vector2i(i - 1, j - 1), Vector2i(i, j - 1), Vector2i(i - 1, j), Vector2i(i, j)]:
+			if not cells.has(o):
+				cells[o] = weight_fn.call(ox + (o.x + 0.5) * cell, oz + (o.y + 0.5) * cell)
+			sum += cells[o] * 0.25
+		return sum
 	var stats := {"full": 0, "coarse": 0, "tris": 0}
 	var ci := int(ceil(float(cols - 1) / CHUNK))
 	var cj := int(ceil(float(rows - 1) / CHUNK))
@@ -119,7 +142,8 @@ func build(static_parent: Node3D, coarse_parent: Node3D, lb: LevelBuilder, full_
 			if r.intersects(full_rect):
 				for j in range(j0, j1):
 					for i in range(i0, i1):
-						var mat: String = material_fn.call(ox + (i + 0.5) * cell, oz + (j + 0.5) * cell)
+						var c10: Color = corner.call(i + 1, j)
+						var c01: Color = corner.call(i, j + 1)
 						var p00 := vpos(i, j)
 						var p10 := vpos(i + 1, j)
 						var p01 := vpos(i, j + 1)
@@ -128,8 +152,8 @@ func build(static_parent: Node3D, coarse_parent: Node3D, lb: LevelBuilder, full_
 						var n10 := normal_at(i + 1, j)
 						var n01 := normal_at(i, j + 1)
 						var n11 := normal_at(i + 1, j + 1)
-						mb.tri_smooth(p00, p10, p01, n00, n10, n01, mat)
-						mb.tri_smooth(p10, p11, p01, n10, n11, n01, mat)
+						mb.tri_smooth(p00, p10, p01, n00, n10, n01, "c_ground", true, [corner.call(i, j), c10, c01])
+						mb.tri_smooth(p10, p11, p01, n10, n11, n01, "c_ground", true, [c10, corner.call(i + 1, j + 1), c01])
 				mb.commit(static_parent, "Terrain_%d_%d" % [a, b], lb, true)
 				stats.full += 1
 			else:

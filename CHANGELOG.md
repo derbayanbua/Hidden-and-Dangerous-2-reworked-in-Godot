@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.13.1 (23.12.2026)
+
+**DE**
+- **Testkarte Castle – Gebäude:** Kapelle ocker verputzt mit geschlossenem, schlankem Turm, ein Haus im dritten Hof mit
+  Treppengiebel, Rundtürme mit Kegeldach. Hecken und Obstbäume im Garten, Prellsteine am Weg. Das Haupttor der Hauptburg
+  ist ein einzelner Durchgang.
+- **Castle – Bildfehler:** Dächer und Fenster werden über Durchgängen nicht mehr aufgeschnitten, Fassaden sind auf ganze
+  Fensterachsen eingepasst. Von außen unsichtbare Wände sind sichtbar, Nachbarhäuser ragen nicht mehr in Durchfahrten.
+  Gras, Weg und Fels gehen weich ineinander über (neuer Bodenshader).
+- **Castle – Wege:** Durchgänge der Hauptburg haben gleichmäßig geneigte Böden ohne Buckel. Gut 90 % der freien Hofflächen
+  der Hauptburg sind erreichbar.
+- **Castle – Startpunkte:** 48 im Deathmatch und 32 im Team-Deathmatch, abwechselnd offen und geschützt, mit Blick ins
+  Freie; in der Eroberung bis zu 10 je Zone.
+- **Mehrspieler – Wahl des Startpunkts (alle Karten):** Besetzte und vom Spieler zuletzt benutzte Punkte werden gemieden.
+  In den Team-Spielarten wird zufällig unter den Punkten mit genug Abstand zu Gegnern gewählt statt immer der entfernteste;
+  im Deathmatch zählt der Gegnerabstand wie bisher nicht. In der Eroberung gilt das für den Platz innerhalb der Zone, die
+  Wahl der Zone ist unverändert. Koop ist unverändert.
+- `test_castle_map` prüft zusätzlich Durchgangsböden und Erreichbarkeit der Hauptburg. In `test_mp_bots_online` bestätigt
+  der Spieler das Setup über den Bildschirm und läuft zu den Bots, statt am Startpunkt zu warten.
+
+**EN**
+- **Test map Castle – buildings:** chapel with ochre plaster and a closed, slender tower, a house in the third court with a
+  stepped gable, round towers with conical roofs. Hedges and fruit trees in the garden, guard stones along the path. The
+  main gate of the inner castle is a single passage.
+- **Castle – visual errors:** roofs and windows are no longer cut open above passages, facades are fitted to whole window
+  bays. Walls that were invisible from outside are visible, neighbouring houses no longer reach into passages. Grass, path
+  and rock blend softly (new ground shader).
+- **Castle – paths:** passages of the inner castle have evenly sloped floors without humps. More than 90 % of the inner
+  castle's open court area can be reached.
+- **Castle – spawn points:** 48 in deathmatch and 32 in team deathmatch, alternating between open and sheltered, facing open
+  ground; up to 10 per zone in conquest.
+- **Multiplayer – spawn selection (all maps):** occupied points and points the player used recently are avoided. Team modes
+  pick at random among the points far enough from enemies instead of always the farthest one; in deathmatch enemy distance
+  is not considered, as before. In conquest this applies to the spot within the zone, the choice of zone is unchanged.
+  Co-op is unchanged.
+- `test_castle_map` also checks passage floors and access to the inner castle. In `test_mp_bots_online` the player accepts
+  the setup on screen and walks to the bots instead of waiting at the spawn point.
+
 ## 0.13.0 (21.12.2026)
 
 **DE**

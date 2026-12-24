@@ -208,6 +208,21 @@ func _reach(m: Mission, a: Vector3, b: Vector3, tol := 2.0) -> bool:
 	return ok
 
 
+## Spawnwahl des Servers (Net.pick_spawn): sicher vor Gegnern, nicht besetzt, nicht zuletzt benutzt, sonst zufällig
+func _test_pick_spawn() -> void:
+	var cand: Array = []
+	for i in 10:
+		cand.append({"pos": Vector3(i * 10.0, 0, 0)})
+	var seen := {}
+	var ok := true
+	for k in 200:
+		var c: Dictionary = Net.pick_spawn(cand, [Vector3.ZERO], [Vector3(90, 0, 0)], [Vector3(80, 0, 0)])
+		seen[c.pos.x] = true
+		ok = ok and c.pos.x >= 36.0 and c.pos.x < 80.0
+	check(ok and seen.size() == 4, "Spawnwahl: sicherer Abstand, frei, nicht zuletzt benutzt, wechselnd %s" % str(seen.keys()))
+	check(Net.pick_spawn([cand[0]], [Vector3.ZERO], [Vector3.ZERO], [Vector3.ZERO]) == cand[0], "Spawnwahl: einziger Punkt bleibt nutzbar")
+
+
 ## Echte Burg (lokale Daten vorhanden): Aufbau, Boden, Starts, Wege zwischen allen Höfen, Wehrgang, Türme, Tore,
 ## Brücken, Grenze. Spielfiguren nur mit voller Gesundheit je Bild (unverwundbar; Karte ohne Gegner).
 func _run_real(m: Mission) -> void:
@@ -261,7 +276,22 @@ func _run_real(m: Mission) -> void:
 	var tdm: Array = r.spawn_sets.get("tdm", [])
 	var t0 := tdm.filter(func(s): return int(s.team) == 0)
 	var t1 := tdm.filter(func(s): return int(s.team) == 1)
-	check(t0.size() >= 8 and t1.size() >= 8, "TDM: je Team 8 Starts (%d/%d)" % [t0.size(), t1.size()])
+	check(t0.size() >= 12 and t1.size() >= 12, "TDM: je Team ≥ 12 Starts (%d/%d)" % [t0.size(), t1.size()])
+	for st in [t0, t1]:
+		var gap := INF
+		var shel := 0
+		var dirs := {}
+		for i in st.size():
+			var p := Vector2(st[i].pos[0], st[i].pos[1])
+			shel += int(r._sheltered(p))
+			dirs[roundi(float(st[i].yaw) / (TAU / 12.0))] = true
+			for j in i:
+				gap = minf(gap, p.distance_to(Vector2(st[j].pos[0], st[j].pos[1])))
+		check(gap >= 4.0 and shel >= 3 and st.size() - shel >= 3 and dirs.size() >= 3,
+			"Starts verschieden: Abstand ≥ %.1f m, geschützt %d/%d, Blickrichtungen %d" % [gap, shel, st.size(), dirs.size()])
+	_test_pick_spawn()
+	check(int(r.detail_stats.portals) >= 8 and r.buildings.passages.all(func(p): return not p.open),
+		"Durchgänge überdacht, %d Torrahmen" % int(r.detail_stats.portals))
 	check(t0.all(func(s): return r.section_of(Vector2(s.pos[0], s.pos[1])) == "D"), "TDM: Alliierte starten im Hof D")
 	check(t1.all(func(s): return r.section_of(Vector2(s.pos[0], s.pos[1])) == "F"), "TDM: Achse startet in der Hauptburg F")
 	var occ: Array = r.spawn_sets.get("occupation", [])
@@ -312,7 +342,11 @@ func _run_real(m: Mission) -> void:
 	await _test_inner_boundary(m, r, space, from)
 	await _test_hints(m, r, from)
 	for pas in r.buildings.passages:
-		print("DURCHGANG ", pas.building, " Mitte ", pas.center, " t ", pas.t0, "…", pas.t1, " h ", pas.h0, "…", pas.h1, " offen ", pas.open)
+		print("DURCHGANG ", pas.building, " Mitte ", pas.center, " t ", pas.t0, "…", pas.t1, " h ", pas.h0, "…", pas.h1, " offen ", pas.open,
+			" Achse ", pas.dir, " Boden ", pas.floor.map(func(y): return snappedf(y, 0.1)), " Decke %.1f…%.1f" % [pas.top0, pas.top1])
+	for pas in r.buildings.passages:
+		check(pas.floor.max() < maxf(pas.h0, pas.h1) + 1.5, "Durchgang %s ohne Buckel" % pas.building)
+	check(r._fg.reach.count(1) > 0.85 * r._fg.open.count(1), "Hauptburg: freie Hofflächen angebunden (%d von %d m²)" % [r._fg.reach.count(1), r._fg.open.count(1)])
 	var ig: Vector3 = r.inner_gate.get("pos", Vector3.INF)
 	# DM/TDM: der Durchgang C|D ist absichtlich verrammelt (innere Grenze) – dort nicht „frei/begehbar“ prüfen
 	var shut := func(p2: Vector2) -> bool: return ig.is_finite() and Vector2(ig.x, ig.z).distance_to(p2) < 8.0
@@ -324,7 +358,7 @@ func _run_real(m: Mission) -> void:
 		var top := gp.y + 3.0
 		for pas in r.buildings.passages:
 			if (pas.center as Vector2).distance_to(Vector2(gp.x, gp.z)) < 0.1:
-				top = maxf(pas.h0, pas.h1) + 3.0
+				top = r.buildings.passage_top(pas, 0.0) - 0.3
 		var fl := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(gp.x, top, gp.z), Vector3(gp.x, top - 25.0, gp.z), 1))
 		var gy: float = fl.position.y if not fl.is_empty() else m.ground_y(gp.x, gp.z)
 		var hits := _capsule_free(space, Vector3(gp.x, gy + 0.15, gp.z))

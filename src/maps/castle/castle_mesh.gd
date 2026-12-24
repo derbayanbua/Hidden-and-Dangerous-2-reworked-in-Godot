@@ -41,8 +41,8 @@ func tri(a: Vector3, b: Vector3, c: Vector3, n: Vector3, mat: String, visual := 
 		faces.append(c)
 
 
-## Glattes Dreieck mit Normalen je Ecke (Gelände)
-func tri_smooth(a: Vector3, b: Vector3, c: Vector3, na: Vector3, nb: Vector3, nc: Vector3, mat: String, collide := true) -> void:
+## Glattes Dreieck mit Normalen je Ecke (Gelände); cols = Vertexfarben (Mischanteile des Bodenshaders)
+func tri_smooth(a: Vector3, b: Vector3, c: Vector3, na: Vector3, nb: Vector3, nc: Vector3, mat: String, collide := true, cols: Array = []) -> void:
 	var st := _tool(mat)
 	if (b - a).cross(c - a).dot(na + nb + nc) > 0.0:
 		var t := b
@@ -51,12 +51,13 @@ func tri_smooth(a: Vector3, b: Vector3, c: Vector3, na: Vector3, nb: Vector3, nc
 		var tn := nb
 		nb = nc
 		nc = tn
-	st.set_normal(na)
-	st.add_vertex(a)
-	st.set_normal(nb)
-	st.add_vertex(b)
-	st.set_normal(nc)
-	st.add_vertex(c)
+		if not cols.is_empty():
+			cols = [cols[0], cols[2], cols[1]]
+	for e in [[a, na, 0], [b, nb, 1], [c, nc, 2]]:
+		if not cols.is_empty():
+			st.set_color(cols[e[2]])
+		st.set_normal(e[1])
+		st.add_vertex(e[0])
 	tri_count += 1
 	if collide:
 		faces.append(a)
@@ -134,7 +135,7 @@ func commit(parent: Node3D, name: String, lb: LevelBuilder, collide := true, sha
 		for mat in _st:
 			var st: SurfaceTool = _st[mat]
 			st.commit(mesh)
-			mesh.surface_set_material(mesh.get_surface_count() - 1, lb.mat(mat))
+			mesh.surface_set_material(mesh.get_surface_count() - 1, lb._mats[mat] if lb._mats.has(mat) else lb.mat(mat))
 		var mi := MeshInstance3D.new()
 		mi.name = "Mesh"
 		mi.mesh = mesh

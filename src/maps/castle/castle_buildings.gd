@@ -71,9 +71,8 @@ static func _half(n: Vector3, c3: Vector3, k: float) -> Plane:
 
 
 var _lb: LevelBuilder
-var helmets: Array = []        # {pos: Vector3 (Traufmitte), width, height, onion: bool} – Turmhelme statt Daten-Kegeldach
+var helmets: Array = []        # {pos: Vector3 (Traufmitte), height, fp, ground, area} – Zwiebelhelm statt Daten-Dachfläche
 var onion_id := ""             # Gebäude-ID, das den Zwiebelhelm bekommt (Uhrturm, falls plausibel)
-var helmets_recentered := 0    # Helme, deren Daten-Schwerpunkt außerhalb des Grundrisses lag
 var stats := {"facade": {}, "roof": {}}
 
 
@@ -115,17 +114,108 @@ func _roof_material(b: Dictionary) -> String:
 	return "c_roof" if hash(String(b.id)) % 2 == 0 else "c_roof2"
 
 
-## Wand-UV je 4-m-Geschoss: u waagerecht ab der linken Wandkante, v von der Gebäudefußhöhe aufwärts
-static func wall_uv(n: Vector3, p: PackedVector3Array, ground: float, mat: String) -> Array:
+static func _wall_u(n: Vector3) -> Vector3:
+	var u := Vector3(n.z, 0, -n.x)
+	return u.normalized() if u.length() > 0.05 else Vector3.RIGHT
+
+
+## Ausdehnung einer Wandfläche: [u von, u bis, Unterkante, örtliche Traufe (niedrigere der beiden Wandecken), Oberkante]
+static func _wall_span(n: Vector3, p: PackedVector3Array) -> Array:
+	var u := _wall_u(n)
+	var a := INF
+	var b := -INF
+	var lo := INF
+	var hi := -INF
+	for q in p:
+		a = minf(a, q.dot(u))
+		b = maxf(b, q.dot(u))
+		lo = minf(lo, q.y)
+		hi = maxf(hi, q.y)
+	var ea := lo
+	var eb := lo
+	for q in p:
+		if q.dot(u) < a + 0.3:
+			ea = maxf(ea, q.y)
+		if q.dot(u) > b - 0.3:
+			eb = maxf(eb, q.y)
+	return [a, b, lo, minf(ea, eb), hi]
+
+
+## Wand-UV: Fassaden mit Fenstern auf ganze Achsen (Breite) und Reihen (Gebäudefuß bis Traufe) eingepasst; Mauerwerk ohne
+## Einpassung läuft fortlaufend um den Grundriss (runde Türme: keine Naht je Facette).
+static func wall_uv(n: Vector3, p: PackedVector3Array, ground: float, mat: String, fp: PackedVector2Array) -> Array:
 	var sz: Vector2 = LayoutScript.FACADE_SIZE.get(mat, Vector2.ZERO)
 	if sz == Vector2.ZERO:
 		return []
-	var u := Vector3(n.z, 0, -n.x)
-	u = u.normalized() if u.length() > 0.05 else Vector3.RIGHT
-	var umin := INF
+	var u := _wall_u(n)
+	var sp := _wall_span(n, p)
+	var w: float = sp[1] - sp[0]
+	var bays: Array = LayoutScript.FACADE_BAYS.get(mat, [0, 0.0])
+	var su := 1.0 / sz.x
+	var ou: float = -sp[0] / sz.x
+	if int(bays[0]) > 0 and w >= 0.6 * sz.x / int(bays[0]):
+		su = maxf(roundf(w * int(bays[0]) / sz.x), 1.0) / (int(bays[0]) * w)
+		ou = -sp[0] * su
+	else:
+		var mid := Vector2.ZERO
+		for q in p:
+			mid += Vector2(q.x, q.z) / p.size()
+		var best := INF
+		var run := 0.0
+		for i in fp.size():
+			var a := fp[i]
+			var e := fp[(i + 1) % fp.size()]
+			var d := mid.distance_to(Geometry2D.get_closest_point_to_segment(mid, a, e))
+			if d < best:
+				best = d
+				var u2 := Vector2(u.x, u.z)
+				ou = (run * (1.0 if (e - a).dot(u2) >= 0.0 else -1.0) - a.dot(u2)) / sz.x
+			run += a.distance_to(e)
+	var sv := 1.0 / sz.y
+	var h: float = sp[3] - ground
+	if float(bays[1]) > 0.0 and h > 2.0:
+		sv = maxf(roundf(h / float(bays[1])), 1.0) * float(bays[1]) / (h * sz.y)
+	return [u, Vector3.UP, su, -sv, ou, 1.0 + ground * sv]
+
+
+## Kalkputz-Fassade nach der örtlichen Wandhöhe (Anbauten/Türme eines Gebäudes haben eigene Geschosszahlen);
+## zu schmale oder zu niedrige Stücke ohne Fenster
+func _facade(mat: String, fixed: bool, n: Vector3, p: PackedVector3Array, ground: float) -> String:
+	var bays: Array = LayoutScript.FACADE_BAYS.get(mat, [0, 0.0])
+	if int(bays[0]) == 0:
+		return mat
+	var sp := _wall_span(n, p)
+	if mat.begins_with("f_kalk") and not fixed:
+		var k := "f_kalk%d" % clampi(roundi((float(sp[3]) - ground) / 4.0), 1, 4)
+		mat = k if _has(k) else mat
+	var narrow: bool = float(sp[1]) - float(sp[0]) < 0.6 * float(LayoutScript.FACADE_SIZE[mat].x) / int(bays[0])
+	if mat == "f_tuffwin":
+		return "f_tuff" if narrow and _has("f_tuff") else mat
+	if LayoutScript.FACADE_PLAIN.has(mat) and (narrow or float(sp[3]) - float(sp[2]) < 2.2):
+		return LayoutScript.FACADE_PLAIN[mat]
+	return mat
+
+
+## Treppengiebel: Stufenblöcke entlang der beiden Dachschrägen einer Giebelwand (nur Optik)
+func _gable_steps(mb: MeshBatch, n: Vector3, p: PackedVector3Array, mat: String) -> void:
+	var u := _wall_u(n)
+	var sp := _wall_span(n, p)
+	var apex := p[0]
 	for q in p:
-		umin = minf(umin, q.dot(u))
-	return [u, Vector3.UP, 1.0 / sz.x, -1.0 / sz.y, -umin / sz.x, 1.0 + ground / sz.y]
+		if q.y > apex.y:
+			apex = q
+	var ua := apex.dot(u)
+	var bs := Basis(u, Vector3.UP, n)
+	for corner in [sp[0], sp[1]]:
+		var steps := 5
+		var dw: float = (ua - float(corner)) / steps
+		if absf(dw) < 0.3:
+			continue
+		for k in steps:
+			var y0 := lerpf(sp[3], apex.y, float(k) / steps) - 0.4
+			var y1 := lerpf(sp[3], apex.y, float(k + 1) / steps) + 0.35
+			var uc: float = float(corner) + dw * (k + 0.5)
+			mb.box(Transform3D(bs, apex + u * (uc - ua) + Vector3.UP * ((y0 + y1) * 0.5 - apex.y)), Vector3(absf(dw), y1 - y0, 0.55), mat, true, false)
 
 
 ## Durchgang suchen: Torpunkt g in/≤ 3 m am Grundriss, Achse dir. Ergebnis {t0, t1} entlang dir (relativ zu g):
@@ -162,6 +252,20 @@ static func passage_interval(fp: PackedVector2Array, g: Vector2, dir: Vector2) -
 	while hi < iv.size() - 1 and float(iv[hi + 1][0]) - float(iv[hi][1]) < 4.0:
 		hi += 1
 	var r := {"t0": float(iv[lo][0]), "t1": float(iv[hi][1])}
+	# Schräg getroffene Außenwand: Enden so weit hinaus, dass auch die Seiten samt Torpfeilern frei vor der Wand stehen
+	# (sonst blieb in einer Hälfte der Öffnung die Wand stehen und ein Pfeiler steckte im Haus)
+	var c0: float = r.t0
+	var c1: float = r.t1
+	for side in [-1.0, 1.0]:
+		var o: Vector2 = dir.orthogonal() * (PASS_HALF + 0.7) * side
+		for i in fp.size():
+			var hit = Geometry2D.segment_intersects_segment(a + o, b + o, fp[i], fp[(i + 1) % fp.size()])
+			if hit != null:
+				var t := (hit as Vector2 - g).dot(dir)
+				if t > c0 - 3.0 and t < c0:
+					r.t0 = minf(r.t0, t)
+				elif t < c1 + 3.0 and t > c1:
+					r.t1 = maxf(r.t1, t)
 	if r.t1 - r.t0 > 70.0:
 		return {}
 	return r
@@ -206,6 +310,24 @@ func build(m: Node, list: Array, terrain, gate_points: Array, dir_fn: Callable, 
 	_lb = m.lb
 	var inside := MeshBatch.new()
 	var outside := MeshBatch.new()
+	# Erst alle Durchgänge: sie schneiden auch Nachbargebäude aus, die in den Lichtraum ragen
+	for b in list:
+		if String(b.get("kind", "")) == "bridge" or not play_rect.has_point(Vector2(float(b.centroid[0]), float(b.centroid[1]))):
+			continue
+		var fp0 := fp_of(b)
+		if fp0.size() < 3:
+			continue
+		for ge in gate_points:
+			var g: Vector2 = ge[0] if ge is Array else ge
+			var dir: Vector2 = ge[1] if ge is Array else dir_fn.call(g)
+			var r := passage_interval(fp0, g, dir)
+			if not r.is_empty():
+				r.center = g
+				r.dir = dir
+				# nur Tore am Hauptweg (dritter Eintrag) liegen auf Höhe des Brückendecks, alle übrigen auf dem Gelände
+				r.deck = ge is Array and ge.size() > 2
+				passages.append(_make_passage(m, b, r, terrain, inside))
+	_emit_passage_walls(passages, inside)
 	for b in list:
 		if String(b.get("kind", "")) == "bridge":
 			continue   # Gräben überbrückt castle.gd entlang des Hauptwegs (Deck), Daten-Brückenblöcke entfallen
@@ -217,31 +339,22 @@ func build(m: Node, list: Array, terrain, gate_points: Array, dir_fn: Callable, 
 		footprints.append(fp)
 		ids.append(String(b.id))
 		count += 1
-		var mine: Array = []        # Durchgänge dieses Gebäudes (mehrere möglich)
-		var pieces: Array = []      # je Durchgang eine Liste konvexer Teilbereiche
-		if in_play:
-			for ge in gate_points:
-				var g: Vector2 = ge[0] if ge is Array else ge
-				var dir: Vector2 = ge[1] if ge is Array else dir_fn.call(g)
-				var r := passage_interval(fp, g, dir)
-				if not r.is_empty():
-					r.center = g
-					r.dir = dir
-					r = _make_passage(m, b, r, terrain, mb)
-					mine.append(r)
-					pieces.append(r.pieces)
-					passages.append(r)
-			_emit_passage_walls(mine, mb)
+		# Durchgänge durch dieses Gebäude (eigene und hereinragende); je Durchgang eine Liste konvexer Teilbereiche
+		var mine := passages.filter(func(pas): return not Geometry2D.intersect_polygons(_lumen(pas, 0.0, PASS_HALF), fp).is_empty())
+		var pieces: Array = mine.map(func(pas): return pas.pieces)
 		var wm := _wall_material(b)
 		var rm := _roof_material(b)
 		var ground := float(b.ground_y)
 		var split: bool = _split.has(String(b.id))
 		if split:
 			split_parts[String(b.id)] = {}
-		# kleine Türme mit Kegel-/Zeltdach: Turmhelm aus dem Pack statt Daten-Dachfläche (Dach bleibt als Kollision)
+		var style: Dictionary = LayoutScript.BUILDING_STYLE.get(String(b.id), {})
+		if _has(String(style.get("facade", ""))):
+			wm = style.facade
+		# Uhrturm: Zwiebelhelm statt Daten-Dachfläche (Dach bleibt als Kollision). Alle übrigen Türme zeigen ihr Daten-Kegeldach:
+		# Turmhelm-Modelle nach Grundrissbox/Gebäudetraufe saßen bei Türmen mit Anbauten zu groß und zu tief.
 		var helm := false
-		if not split and String(b.get("roof_type", "")) in ["cone", "pyramid"] and float(b.get("footprint_area_m2", 0.0)) < 200.0 \
-				and float(b.ridge_y) - float(b.eave_y) > 1.5:
+		if String(b.id) == onion_id and String(b.get("roof_type", "")) in ["cone", "pyramid"] and float(b.ridge_y) - float(b.eave_y) > 1.5:
 			var r := Rect2(fp[0], Vector2.ZERO)
 			for q2 in fp:
 				r = r.expand(q2)
@@ -249,10 +362,7 @@ func build(m: Node, list: Array, terrain, gate_points: Array, dir_fn: Callable, 
 			var cpos := Vector2(float(b.centroid[0]), float(b.centroid[1]))
 			if not Geometry2D.is_point_in_polygon(cpos, fp):
 				cpos = r.get_center()
-				helmets_recentered += 1
-			helmets.append({"pos": Vector3(cpos.x, float(b.eave_y), cpos.y),
-				"width": maxf(r.size.x, r.size.y), "height": float(b.ridge_y) - float(b.eave_y), "onion": String(b.id) == onion_id,
-				"fp": fp, "ground": ground, "area": float(b.get("footprint_area_m2", 0.0))})
+			helmets.append({"pos": Vector3(cpos.x, float(b.eave_y), cpos.y), "height": float(b.ridge_y) - float(b.eave_y), "fp": fp, "ground": ground, "area": float(b.get("footprint_area_m2", 0.0))})
 			helm = true
 		for kind in ["wall_polygons", "roof_polygons"]:
 			for poly in b.get(kind, []):
@@ -272,7 +382,10 @@ func build(m: Node, list: Array, terrain, gate_points: Array, dir_fn: Callable, 
 						c += q
 					c /= p.size()
 					var hz := Vector2(n.x, n.z).normalized()
-					if Geometry2D.is_point_in_polygon(Vector2(c.x, c.z) + hz * 0.3, fp):
+					# Wandflächen der Daten zeigen nach außen. Umdrehen nur, wenn der Grundriss eindeutig widerspricht: über
+					# Anbauten (Kapellenturm) liegt er beidseits der Wand – Raten machte solche Wände von außen unsichtbar
+					if Geometry2D.is_point_in_polygon(Vector2(c.x, c.z) + hz * 0.3, fp) \
+							and not Geometry2D.is_point_in_polygon(Vector2(c.x, c.z) - hz * 0.3, fp):
 						n = -n
 				var mat := rm if is_roof else wm
 				if split:
@@ -291,25 +404,49 @@ func build(m: Node, list: Array, terrain, gate_points: Array, dir_fn: Callable, 
 						var pk: String = sd[2] if sd.size() > 2 else "building"
 						# Gestaltung (Innerer Hof): Hauptburg = grober Bruch-/Tuffstein mit kleinen Fenstern, keine
 						# regelmäßigen Palastfenster → Tuffwand mit Kleinfenstern (Rückfall Palasfenster)
-						var plain := "f_tuffwin" if _has("f_tuffwin") else "f_palas"
-						mat = "f_tuff" if pk in ["tower", "gate", "wall"] else ("f_gothic" if sd.size() > 3 and sd[3] else plain)
+						var wall_mat := "f_tuffwin" if _has("f_tuffwin") else "f_palas"
+						mat = "f_tuff" if pk in ["tower", "gate", "wall"] else ("f_gothic" if sd.size() > 3 and sd[3] else wall_mat)
 					else:
 						mat = ["c_plaster", "c_plaster2", "c_stone"][hv % 3]
 					split_parts[String(b.id)][part] = int(split_parts[String(b.id)].get(part, 0)) + 1
+				var parts: Array = [[p, mat]]
+				if not is_roof and absf(n.y) < 0.3:
+					var sp := _wall_span(n, p)
+					if style.has("spire") and _has("c_ashlar") and float(sp[4]) > lerpf(ground, float(b.ridge_y), 0.65):
+						# Turmschaft Haustein, die Giebelwand darunter wie das Langhaus verputzt
+						var ys := lerpf(ground, float(b.ridge_y), 0.45)
+						parts = [[_clip(p, Plane(Vector3.DOWN, -ys)), LayoutScript.FACADE_PLAIN.get(wm, "c_ashlar")], [_clip(p, Plane(Vector3.UP, ys)), "c_ashlar"]]
+					elif mat.begins_with("f_"):
+						mat = _facade(mat, style.has("facade") or split, n, p, ground)
+						parts = [[p, mat]]
+						# Giebeldreieck ohne Fenster: sonst schneidet die Dachschräge Fenster an
+						if LayoutScript.FACADE_PLAIN.has(mat) and p.size() <= 5 and float(sp[4]) - float(sp[3]) > 1.0:
+							var plain: String = LayoutScript.FACADE_PLAIN[mat]
+							parts = [[_clip(p, Plane(Vector3.DOWN, -float(sp[3]))), mat], [_clip(p, Plane(Vector3.UP, float(sp[3]))), plain]]
+							if style.has("steps"):
+								_gable_steps(mb, n, p, plain)
+				elif is_roof and style.has("spire") and _has("c_copper"):
+					var low := INF
+					for q in p:
+						low = minf(low, q.y)
+					if low > lerpf(ground, float(b.ridge_y), 0.65):
+						parts = [[p, "c_copper"]]
+						mat = "c_copper"
 				var uvb: Array = []
 				if is_roof and (mat.begins_with("r_") or mat.begins_with("c_roof")):
 					uvb = roof_uv(n)
 					if mat.begins_with("r_"):
 						uvb[2] = 0.25
 				elif mat.begins_with("f_"):
-					uvb = wall_uv(n, p, ground, mat)
+					uvb = wall_uv(n, p, ground, mat, fp)
 				if not is_roof and not uvb.is_empty():
 					stats.facade[mat] = int(stats.facade.get(mat, 0)) + 1
 				elif is_roof:
 					stats.roof[mat] = int(stats.roof.get(mat, 0)) + 1
 				var vis: bool = not (helm and kind == "roof_polygons")
-				for t in _tris(p, n):
-					_emit(mb, t, n, mat, pieces, uvb, vis)
+				for pm in parts:
+					for t in _tris(pm[0], n):
+						_emit(mb, t, n, pm[1], pieces, uvb if pm[1] == mat else [], vis)
 		# Sockel unter dem Grundriss (verdeckt Geländefugen am Hang)
 		for i in fp.size():
 			var a := fp[i]
@@ -331,6 +468,8 @@ func build(m: Node, list: Array, terrain, gate_points: Array, dir_fn: Callable, 
 				_emit(mb, t, n3, sm, pieces)
 		if in_play:
 			_nav_cut(m, b, fp, mine)
+	for pas in passages:
+		_portal_frames(pas, terrain, inside)
 	var n1: Node3D = inside.commit(m.static_root, "CastleBuildings", m.lb, true)
 	n1.add_to_group("castle_buildings")
 	var n2: Node3D = outside.commit(m.dynamic_root, "CastleBuildingsFar", m.lb, true)
@@ -370,8 +509,14 @@ func _make_passage(_m: Node, b: Dictionary, pas: Dictionary, terrain, mb: MeshBa
 	var t1: float = pas.t1 + 0.3
 	var pa := c + d * (t0 - 1.5)
 	var pb := c + d * (t1 + 1.5)
-	var h0: float = _h_fn.call(pa)
-	var h1: float = _h_fn.call(pb)
+	var h0: float = _h_fn.call(pa) if pas.deck else terrain.height(pa.x, pa.y)
+	var h1: float = _h_fn.call(pb) if pas.deck else terrain.height(pb.x, pb.y)
+	# Gelände im Gebäude deutlich über der Rampe zwischen den Enden → Tunnel: abtragen statt darüber hinwegzusteigen
+	for k in range(1, 0 if pas.deck else int(t1 - t0)):
+		var q: Vector2 = c + d * (t0 + k)
+		if terrain.height(q.x, q.y) > lerpf(h0, h1, k / (t1 - t0)) + 1.0:
+			terrain.carve(c + d * t0, c + d * t1, PASS_HALF, h0, h1, fp_of(b))
+			break
 	# Bodenprofil: linear zwischen den Enden, nie unter dem Gelände im Gebäude (Gelände würde sonst durchstoßen)
 	var steps := maxi(int((t1 - t0) / 2.0), 1)
 	var ys: Array[float] = []
@@ -382,9 +527,16 @@ func _make_passage(_m: Node, b: Dictionary, pas: Dictionary, terrain, mb: MeshBa
 			var q: Vector2 = c + d * tk + s * w
 			y = maxf(y, terrain.height(q.x, q.y) + 0.03)
 		ys.append(y)
-	var top := maxf(maxf(h0, h1) + PASS_HEIGHT, (ys.max() as float) + 2.8)
-	var open := float(b.eave_y) < top + 0.4
-	var cut_top := float(b.ridge_y) + 50.0 if open else top
+	# Decke folgt der Steigung des Durchgangs; das Dach darüber bleibt erhalten (früher wurden Gebäude mit niedriger Traufe
+	# samt Dach bis zum Himmel aufgeschnitten). Offen nur, wenn die Decke über den First ragen würde.
+	var clear := PASS_HEIGHT
+	for k in ys.size():
+		clear = maxf(clear, ys[k] - lerpf(h0, h1, float(k) / steps) + 2.8)
+	var open := float(b.ridge_y) < maxf(h0, h1) + clear + 0.4
+	pas.top0 = h0 + clear
+	pas.top1 = h1 + clear
+	var cut_n := (Vector3.UP - Vector3(d.x, 0, d.y) * (h1 - h0) / (t1 - t0)).normalized()
+	var cut_p := Vector3(c.x + d.x * t0, float(b.ridge_y) + 50.0 if open else h0 + clear, c.y + d.y * t0)
 	var c3 := Vector3(c.x, 0, c.y)
 	var D := Vector3(d.x, 0, d.y)
 	var S := Vector3(s.x, 0, s.y)
@@ -394,7 +546,9 @@ func _make_passage(_m: Node, b: Dictionary, pas: Dictionary, terrain, mb: MeshBa
 		[_half(S, c3, hw)],
 		[_half(S, c3, -hw), _half(-S, c3, -hw), _half(-D, c3, -t0)],
 		[_half(S, c3, -hw), _half(-S, c3, -hw), _half(D, c3, t1)],
-		[_half(S, c3, -hw), _half(-S, c3, -hw), _half(D, c3, t0), _half(-D, c3, -t1), Plane(Vector3.UP, cut_top)],
+		[_half(S, c3, -hw), _half(-S, c3, -hw), _half(D, c3, t0), _half(-D, c3, -t1), Plane(cut_n, cut_n.dot(cut_p))],
+		# Wand unter dem Boden bleibt stehen (Tor über dem Graben hatte darunter ein Loch)
+		[_half(S, c3, -hw), _half(-S, c3, -hw), _half(D, c3, t0), _half(-D, c3, -t1), Plane(-cut_n, -cut_n.dot(Vector3(cut_p.x, h0 - 0.3, cut_p.z)))],
 	]
 	pas.t0 = t0
 	pas.t1 = t1
@@ -402,9 +556,9 @@ func _make_passage(_m: Node, b: Dictionary, pas: Dictionary, terrain, mb: MeshBa
 	pas.h1 = h1
 	pas.building = String(b.id)
 	pas.open = open
-	var liner_top := top if not open else maxf(float(b.eave_y), (ys.max() as float) + 2.5)
 	pas.floor = ys
 	pas.walls = []
+	var floor_mat := "c_cobble" if _has("c_cobble") else "c_paving"
 	# Anlauframpen vor beiden Enden (Boden im Durchgang liegt über dem Gelände an der Hauswand)
 	for e in [[t0, ys[0], t0 - 1.8, h0], [t1, ys[steps], t1 + 1.8, h1]]:
 		var pi: Vector2 = c + d * float(e[0])
@@ -417,12 +571,19 @@ func _make_passage(_m: Node, b: Dictionary, pas: Dictionary, terrain, mb: MeshBa
 		var ri2 := pi + s * hw
 		var ro1 := po - s * hw
 		var ro2 := po + s * hw
-		mb.quad(Vector3(ri1.x, yi, ri1.y), Vector3(ri2.x, yi, ri2.y), Vector3(ro2.x, yo - 0.05, ro2.y), Vector3(ro1.x, yo - 0.05, ro1.y), Vector3.UP, "c_paving")
+		mb.quad(Vector3(ri1.x, yi, ri1.y), Vector3(ri2.x, yi, ri2.y), Vector3(ro2.x, yo - 0.05, ro2.y), Vector3(ro1.x, yo - 0.05, ro1.y), Vector3.UP, floor_mat)
+		# Wangen bis unter das Gelände (sonst schwebt die Rampe seitlich)
+		for e2 in [[ri1, ro1, -1.0], [ri2, ro2, 1.0]]:
+			var a2: Vector2 = e2[0]
+			var b2: Vector2 = e2[1]
+			mb.quad(Vector3(a2.x, yi, a2.y), Vector3(b2.x, yo - 0.05, b2.y), Vector3(b2.x, yo - 2.0, b2.y), Vector3(a2.x, yo - 2.0, a2.y), S * float(e2[2]), "c_stone")
 	for k in steps:
 		var ta := lerpf(t0, t1, float(k) / steps)
 		var tb := lerpf(t0, t1, float(k + 1) / steps)
 		var ya: float = ys[k]
 		var yb: float = ys[k + 1]
+		var ca := passage_top(pas, ta)
+		var cb := passage_top(pas, tb)
 		var la := c + d * ta
 		var lb2 := c + d * tb
 		# Boden
@@ -430,20 +591,81 @@ func _make_passage(_m: Node, b: Dictionary, pas: Dictionary, terrain, mb: MeshBa
 		var fa2 := la + s * hw
 		var fb1 := lb2 - s * hw
 		var fb2 := lb2 + s * hw
-		mb.quad(Vector3(fa1.x, ya, fa1.y), Vector3(fa2.x, ya, fa2.y), Vector3(fb2.x, yb, fb2.y), Vector3(fb1.x, yb, fb1.y), Vector3.UP, "c_paving")
+		mb.quad(Vector3(fa1.x, ya, fa1.y), Vector3(fa2.x, ya, fa2.y), Vector3(fb2.x, yb, fb2.y), Vector3(fb1.x, yb, fb1.y), Vector3.UP, floor_mat)
 		# Seitenwände (zur Mitte gerichtet): erst nach allen Durchgängen des Gebäudes (_emit_passage_walls), damit sich
 		# kreuzende Durchgänge einander nicht zumauern
 		for side in [-1.0, 1.0]:
 			var wa: Vector2 = la + s * hw * side
 			var wb: Vector2 = lb2 + s * hw * side
-			pas.walls.append([wa, wb, ya, yb, Vector3(-s.x * side, 0, -s.y * side), liner_top])
+			pas.walls.append([wa, wb, ya, yb, Vector3(-s.x * side, 0, -s.y * side), ca, cb])
 		if not open:
-			mb.quad(Vector3(fa1.x, top, fa1.y), Vector3(fa2.x, top, fa2.y), Vector3(fb2.x, top, fb2.y), Vector3(fb1.x, top, fb1.y), Vector3.DOWN, "c_stone")
+			mb.quad(Vector3(fa1.x, ca, fa1.y), Vector3(fa2.x, ca, fa2.y), Vector3(fb2.x, cb, fb2.y), Vector3(fb1.x, cb, fb1.y), Vector3.DOWN, "c_stone")
+			# Mantel über der Decke: sichtbar nur, wo das Dach tiefer liegt als der Durchgang (nur Optik)
+			var o1 := s * (hw + CASING)
+			mb.quad(Vector3(la.x - o1.x, ca + CASING, la.y - o1.y), Vector3(la.x + o1.x, ca + CASING, la.y + o1.y),
+				Vector3(lb2.x + o1.x, cb + CASING, lb2.y + o1.y), Vector3(lb2.x - o1.x, cb + CASING, lb2.y - o1.y), Vector3.UP, "c_stone", true, false)
 	return pas
 
 
-## Seitenwände der Durchgänge eines Gebäudes in 0,5-m-Stücken; Stücke im Lichtraum eines anderen Durchgangs desselben
-## Gebäudes entfallen (Kreuzung zweier offener Durchgänge in der Hauptburg ließ sonst nur einen 0,6-m-Spalt)
+const CASING := 0.35      # Mantelstärke um Durchgänge [m]
+
+
+## Deckenhöhe eines Durchgangs an der Stelle t (entlang der Achse, relativ zur Mitte)
+static func passage_top(pas: Dictionary, t: float) -> float:
+	return lerpf(pas.top0, pas.top1, clampf((t - float(pas.t0)) / (float(pas.t1) - float(pas.t0)), 0.0, 1.0))
+
+
+## Liegt q im Lichtraum eines anderen Durchgangs aus list (gleiche Höhenlage)?
+static func _in_other(q: Vector2, pas: Dictionary, list: Array, grow: float) -> bool:
+	for o in list:
+		if is_same(o, pas):
+			continue
+		var l: Vector2 = q - (o.center as Vector2)
+		var od: Vector2 = o.dir
+		var tt := l.dot(od)
+		if tt > float(o.t0) - 0.1 - maxf(grow, 0.0) and tt < float(o.t1) + 0.1 + maxf(grow, 0.0) and absf(l.dot(od.orthogonal())) < PASS_HALF + grow:
+			var f := lerpf(o.h0, o.h1, clampf(inverse_lerp(float(o.t0), float(o.t1), tt), 0.0, 1.0))
+			var t := (q - (pas.center as Vector2)).dot(pas.dir)
+			var g := lerpf(pas.h0, pas.h1, clampf(inverse_lerp(float(pas.t0), float(pas.t1), t), 0.0, 1.0))
+			if f < passage_top(pas, t) and g < passage_top(o, tt):
+				return true
+	return false
+
+
+## Torrahmen je Durchgangsende: zwei Pfeiler von unter dem Gelände bis zur Decke und Sturz, passgenau zum Lichtraum
+func _portal_frames(pas: Dictionary, terrain, mb: MeshBatch) -> void:
+	var d: Vector2 = pas.dir
+	var s := Vector2(-d.y, d.x)
+	var bs := Basis(Vector3(s.x, 0, s.y), Vector3.UP, Vector3(s.x, 0, s.y).cross(Vector3.UP))
+	var mat := "c_retain" if _has("c_retain") else "c_wall"
+	for t in [float(pas.t0), float(pas.t1)]:
+		var c: Vector2 = (pas.center as Vector2) + d * t
+		var posts := [c - s * (PASS_HALF + 0.35), c + s * (PASS_HALF + 0.35)]
+		var n := posts.size()
+		posts = posts.filter(func(q): return not _in_other(q, pas, passages, 0.5))
+		var top := passage_top(pas, t)
+		for q in posts:
+			var bot: float = minf(terrain.height(q.x, q.y), float(pas.floor.min())) - 1.0
+			mb.box(Transform3D(bs, Vector3(q.x, (bot + top) * 0.5, q.y)), Vector3(0.7, top - bot, 0.9), mat)
+		if posts.size() < n:
+			continue
+		if not pas.open:
+			mb.box(Transform3D(bs, Vector3(c.x, top + 0.3, c.y)), Vector3(PASS_HALF * 2.0 + 1.6, 0.6, 1.0), mat)
+		portals += 1
+
+
+var portals := 0
+
+
+## Lichtraum eines Durchgangs im Grundriss, an den Enden um ext verlängert, halbe Breite w
+static func _lumen(pas: Dictionary, ext: float, w: float) -> PackedVector2Array:
+	var a: Vector2 = pas.center + pas.dir * (float(pas.t0) - ext)
+	var b: Vector2 = pas.center + pas.dir * (float(pas.t1) + ext)
+	var s := Vector2(-pas.dir.y, pas.dir.x) * w
+	return PackedVector2Array([a - s, b - s, b + s, a + s])
+
+
+## Seitenwände der Durchgänge in 0,5-m-Stücken; Stücke im Lichtraum eines anderen Durchgangs entfallen (Kreuzung zweier offener Durchgänge in der Hauptburg ließ sonst nur einen 0,6-m-Spalt)
 func _emit_passage_walls(mine: Array, mb: MeshBatch) -> void:
 	for pas in mine:
 		for w in pas.walls:
@@ -454,24 +676,20 @@ func _emit_passage_walls(mine: Array, mb: MeshBatch) -> void:
 				var f0 := float(k) / n
 				var f1 := float(k + 1) / n
 				var mid := wa.lerp(wb, (f0 + f1) * 0.5)
-				var inside_other := false
-				for o in mine:
-					if o == pas:
-						continue
-					var l: Vector2 = mid - (o.center as Vector2)
-					var od: Vector2 = o.dir
-					var tt := l.dot(od)
-					if tt > float(o.t0) - 0.1 and tt < float(o.t1) + 0.1 and absf(l.dot(od.orthogonal())) < PASS_HALF - 0.05:
-						inside_other = true
-						break
-				if inside_other:
+				if _in_other(mid, pas, mine, -0.05):
 					continue
 				var p0 := wa.lerp(wb, f0)
 				var p1 := wa.lerp(wb, f1)
 				var y0 := lerpf(float(w[2]), float(w[3]), f0)
 				var y1 := lerpf(float(w[2]), float(w[3]), f1)
-				var top: float = w[5]
-				mb.quad(Vector3(p0.x, y0 - 1.0, p0.y), Vector3(p1.x, y1 - 1.0, p1.y), Vector3(p1.x, top, p1.y), Vector3(p0.x, top, p0.y), w[4], "c_stone")
+				var c0 := lerpf(float(w[5]), float(w[6]), f0)
+				var c1 := lerpf(float(w[5]), float(w[6]), f1)
+				mb.quad(Vector3(p0.x, y0 - 1.0, p0.y), Vector3(p1.x, y1 - 1.0, p1.y), Vector3(p1.x, c1, p1.y), Vector3(p0.x, c0, p0.y), w[4], "c_stone")
+				var off: Vector3 = (w[4] as Vector3) * -CASING
+				if not _in_other(mid + Vector2(off.x, off.z), pas, mine, -0.05):
+					var a3 := Vector3(p0.x, y0, p0.y) + off
+					var b3 := Vector3(p1.x, y1, p1.y) + off
+					mb.quad(a3, b3, Vector3(b3.x, c1 + CASING, b3.z), Vector3(a3.x, c0 + CASING, a3.z), -(w[4] as Vector3), "c_stone", true, false)
 
 
 ## Navmesh: Grundriss (ohne Durchgang) per Hindernis ausschneiden – das Gelände läuft unter dem Gebäude durch
@@ -479,12 +697,7 @@ func _nav_cut(m: Node, b: Dictionary, fp: PackedVector2Array, list: Array) -> vo
 	var polys: Array = [fp]
 	var cw := Geometry2D.is_polygon_clockwise(fp)
 	for pas in list:
-		var c: Vector2 = pas.center
-		var d: Vector2 = pas.dir
-		var s := Vector2(-d.y, d.x)
-		var w := PASS_HALF + 0.1
-		var rect := PackedVector2Array([c + d * (pas.t0 - 3.0) - s * w, c + d * (pas.t1 + 3.0) - s * w,
-			c + d * (pas.t1 + 3.0) + s * w, c + d * (pas.t0 - 3.0) + s * w])
+		var rect := _lumen(pas, 3.0, PASS_HALF + 0.1)
 		var next: Array = []
 		for src in polys:
 			for q in Geometry2D.clip_polygons(src, rect):

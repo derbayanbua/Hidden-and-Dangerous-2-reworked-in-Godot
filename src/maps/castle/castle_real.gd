@@ -152,6 +152,7 @@ func build(m: Node) -> Dictionary:
 	terrain.setup(_json("terrain.json"), _json("terrain_castle_1m.json"))
 	LayoutScript.apply_kit_materials(m.lb)
 	LayoutScript.apply_pack17_materials(m.lb)
+	LayoutScript.apply_ground_material(m.lb)
 	if m.lb._mats.has("c_retain"):
 		kit.found_mat = "c_retain"
 	var west: Array = []
@@ -191,13 +192,14 @@ func build(m: Node) -> Dictionary:
 	# Gebäude (Tordurchgänge an den Quermauer-Toren; Achse = Hauptweg)
 	var gps: Array = []
 	for d in dividers:
-		gps.append([d.gate, path_info(d.gate)[1]])
+		gps.append([d.gate, path_info(d.gate)[1], true])
 	# weitere gelistete Tore innerhalb der Burg, die in einem Gebäude liegen (z. B. Zugang zum inneren Hof):
 	# Achse quer durch die nächste Gebäudewand
 	for g in features.get("gates", []):
 		var gp := _v2(g.position)
 		if Geometry2D.is_point_in_polygon(gp, boundary) and boundary_dist(gp) > 4.0 and in_building(gp, 3.0) \
-				and not gps.any(func(q): return (q[0] as Vector2).distance_to(gp) < 12.0):
+				and not gps.any(func(q): return (q[0] as Vector2).distance_to(gp) < 12.0) \
+				and not gps.any(func(q): return _in_corridor(gp, q[0], q[1], 7.0)):
 			gps.append([gp, _wall_axis(gp)])
 	# Hauptburg: abgeschlossene Höfe über zusätzliche Durchgänge anbinden
 	_plan_f_access(gps)
@@ -218,7 +220,7 @@ func build(m: Node) -> Dictionary:
 	var t1 := Time.get_ticks_msec()
 	_lb_mats = m.lb._mats
 	_road_ribbons = _lb_mats.has("c_cobble") and String(Game.cli.get("castle_road", "1")) != "0"
-	terrain.build(m.static_root, m.dynamic_root, m.lb, play_rect, _ground_material)
+	terrain.build(m.static_root, m.dynamic_root, m.lb, play_rect, _ground_weight)
 	var t2 := Time.get_ticks_msec()
 	_build_bridges(m)
 	if _road_ribbons:
@@ -265,36 +267,31 @@ func _in_ditch(p: Vector2) -> bool:
 	return false
 
 
-func _ground_material(x: float, z: float) -> String:
+## Bodenart je Zelle als Anteile des Bodenshaders (r Gras, g Fels, b Grabensohle, a Kiesel, alles 0 = Hang)
+const G_SLOPE := Color(0, 0, 0, 0)
+const G_GRASS := Color(1, 0, 0, 0)
+const G_ROCK := Color(0, 1, 0, 0)
+const G_DITCH := Color(0, 0, 1, 0)
+const G_PEBBLE := Color(0, 0, 0, 1)
+
+func _ground_weight(x: float, z: float) -> Color:
 	var p := Vector2(x, z)
 	if not Geometry2D.is_point_in_polygon(p, boundary):
-		return "c_slope"
+		return G_SLOPE
 	# steile Flächen (> ~17°) Hangbewuchs, sehr steile (> ~35°) Nagelfluh-Fels; Pflaster/Weg nur auf ebenem Boden
 	var dh := maxf(absf(terrain.height(x + 1.0, z) - terrain.height(x - 1.0, z)), absf(terrain.height(x, z + 1.0) - terrain.height(x, z - 1.0)))
-	var has_rock: bool = _lb_mats.has("c_rock")
-	if dh > 1.4 and has_rock:
-		return "c_rock" if int(floor(x * 0.07) + floor(z * 0.07)) % 3 != 0 else "c_rock2"
+	if dh > 1.4:
+		return G_ROCK
 	# Grabensohle unter den Brücken
-	if _lb_mats.has("c_ditch") and _in_ditch(p):
-		return "c_ditch"
+	if _in_ditch(p):
+		return G_DITCH
 	if dh > 0.6:
-		return "c_slope"
+		return G_SLOPE
 	# Gestaltung: Fahrweg durch alle Höfe gepflastert (Katzenkopf), daneben Kiesstreifen; Hauptburghof ganz gepflastert
-	if section_of(p) == "F":
-		# Gestaltung: Innerer Hof ganz mit Flusskieseln gepflastert
-		for k in ["c_pebble", "c_cobble", "c_paving"]:
-			if _lb_mats.has(k):
-				return k
-	# Wegbänder (castle_road.gd) liegen mit runden Rändern über dem Gelände; darunter Gras. Ohne Bänder: Material je Zelle
-	if _road_ribbons:
-		return "c_grass"
-	var cob := "c_cobble" if _lb_mats.has("c_cobble") else "c_earth"
-	var pd: float = path_info(p)[0]
-	if pd < 2.4:
-		return cob
-	if pd < 3.3 and _lb_mats.has("c_gravel"):
-		return "c_gravel"
-	return "c_grass"
+	# Wegbänder (castle_road.gd) liegen mit runden Rändern über dem Gelände; darunter Gras. Ohne Bänder: Kiesel am Weg
+	if section_of(p) == "F" or (not _road_ribbons and path_info(p)[0] < 3.3):
+		return G_PEBBLE
+	return G_GRASS
 
 
 ## Quermauern = gemeinsame Kante benachbarter Abschnitte; Tor am gelisteten Tor nahe der Kante, sonst am Weg
@@ -504,7 +501,7 @@ func _deck(mb: MeshBatch, pts: Array, s: int, e: int, ya: float, yb: float) -> v
 					Vector3(1.6, hgt, hw * 2.0), kit.found_mat)
 
 
-var detail_stats := {"helmets": 0, "onion": 0, "chimneys": 0, "dormers": 0, "portals": 0, "boulders": 0}
+var detail_stats := {"onion": 0, "chimneys": 0, "dormers": 0, "portals": 0, "boulders": 0}
 
 
 ## Uhrturm: die Gebäudedaten setzen die Traufe sehr tief (≈ 3 m) und das Dach bis zum Knauf (≈ 10 m) – mit dem Zwiebelhelm darauf
@@ -548,30 +545,19 @@ func _onion_shaft(h: Dictionary) -> Vector3:
 	return Vector3(c2.x, new_eave, c2.y)
 
 
-## Burgfassaden-Pack: Turmhelme statt Daten-Kegeldächern (Zwiebelhelm am Uhrturm), einige Kamine und Gauben,
-## Torrahmen an den Durchgangsenden, Nagelfluh-Felsbrocken auf den Hängen außerhalb des Berings (nur Optik)
+## Burgfassaden-Pack: Zwiebelhelm am Uhrturm, einige Kamine und Gauben, Nagelfluh-Felsbrocken auf den Hängen außerhalb des Berings (nur Optik)
 func _build_details(list: Array) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1717
 	for h in buildings.helmets:
-		var onion: bool = h.onion
-		var model := "zwiebelhelm_uhrturm_4m" if onion else ("turmhelm_spitz_knauf_4m" if hash(str(h.pos)) % 2 == 0 else "turmhelm_spitz_4m")
-		var hpos: Vector3 = h.pos
-		var hw: float = float(h.width)
-		var hh: float = float(h.height)
-		if onion:
-			hpos = _onion_shaft(h)
-			hh = float(h.pos.y) + float(h.height) - hpos.y
-			if float(h.get("area", 0.0)) > 1.0:
-				hw = sqrt(float(h.area)) * 0.92       # Grundriss schräg: Breite aus der Fläche statt aus der achsparallelen Box
-		var sx: float = hw / (4.62 if onion else 4.0) * 1.05
-		var sy: float = maxf(hh, 2.0) / (4.48 if onion else 5.8)
-		kit.place(model, Transform3D(Basis().scaled(Vector3(sx, sy, sx)), hpos))
-		if onion:
-			print("CASTLE_ONION Helm auf %s: Traufe %.1f m über Gelände (Daten %.1f m), Breite %.1f m, Helmhöhe %.1f m, Helme auf Grundrissmitte versetzt %d" % [
-				buildings.onion_id, hpos.y - float(h.ground), float(h.pos.y) - float(h.ground), hw, hh, buildings.helmets_recentered])
-		detail_stats.helmets += 1
-		detail_stats.onion += int(onion)
+		var hpos := _onion_shaft(h)
+		var hh: float = float(h.pos.y) + float(h.height) - hpos.y
+		var hw := sqrt(float(h.area)) * 0.92       # Grundriss schräg: Breite aus der Fläche statt aus der achsparallelen Box
+		var sx := hw / 4.62 * 1.05
+		kit.place("zwiebelhelm_uhrturm_4m", Transform3D(Basis().scaled(Vector3(sx, maxf(hh, 2.0) / 4.48, sx)), hpos))
+		print("CASTLE_ONION Helm auf %s: Traufe %.1f m über Gelände (Daten %.1f m), Breite %.1f m, Helmhöhe %.1f m" % [
+			buildings.onion_id, hpos.y - float(h.ground), float(h.pos.y) - float(h.ground), hw, hh])
+		detail_stats.onion += 1
 	for b in list:
 		if String(b.get("kind", "")) != "building" or BuildingsScript.is_tower(b) or not (String(b.get("roof_type", "")) in ["gable", "hip"]):
 			continue
@@ -615,18 +601,7 @@ func _build_details(list: Array) -> void:
 				var x := Vector3.UP.cross(z).normalized()
 				kit.place("dachgaube_klein_1_8m", Transform3D(Basis(x, Vector3.UP, z), c + Vector3.DOWN * 0.6))
 				detail_stats.dormers += 1
-	for pas in buildings.passages:
-		if pas.open:
-			continue
-		var fl: Array = pas.floor
-		for end in [0, 1]:
-			var t: float = pas.t0 if end == 0 else pas.t1
-			var c2: Vector2 = (pas.center as Vector2) + (pas.dir as Vector2) * t
-			var y: float = fl[0] if end == 0 else fl[fl.size() - 1]
-			var sd: Vector2 = (pas.dir as Vector2).orthogonal()
-			var bx := Vector3(sd.x, 0, sd.y)
-			kit.place("erdgeschoss_tor_durchgang_8m", Transform3D(Basis(bx * 1.25, Vector3.UP * 1.1, bx.cross(Vector3.UP)), Vector3(c2.x, y, c2.y)))
-			detail_stats.portals += 1
+	detail_stats.portals = buildings.portals
 	var tries := 0
 	while detail_stats.boulders < 24 and tries < 4000:
 		tries += 1
@@ -714,7 +689,14 @@ func _build_enceinte() -> void:
 			var bottom := minf(terrain.height(c.x, c.y), minf(terrain.height(c.x - inward.x * 1.5, c.y - inward.y * 1.5),
 				terrain.height(c.x - inward.x * 3.0, c.y - inward.y * 3.0))) - 1.0
 			if gp != null:
-				# Außentor am Bering: geschlossenes schweres Tor (Spielfläche endet hier)
+				# Außentor am Bering: geschlossenes schweres Tor (Spielfläche endet hier), in der Mauerflucht; der Rest des
+				# ausgelassenen Mauermoduls neben dem 8-m-Tor wird aufgefüllt (Tor sitzt neben dem Modulraster)
+				gp = Geometry2D.get_closest_point_to_segment(gp, a, b)
+				var off := (c - (gp as Vector2)).dot(along)
+				var lo := maxf(3.9, absf(off) - seg * 0.5)
+				var hi := absf(off) + seg * 0.5
+				if hi - lo > 0.2:
+					kit.wall((gp as Vector2) + along * signf(off) * (lo + hi) * 0.5, along, inward, hi - lo, base_y, bottom, true)
 				if not kit.closed_gates.any(func(q): return Vector2(q.x, q.z).distance_to(gp) < 6.0):
 					kit.gate(gp, along, terrain.height(gp.x, gp.y), bottom, true)
 				continue
@@ -805,7 +787,7 @@ func _build_cover(m: Node) -> void:
 	var col := MeshBatch.new()
 	var wi := 0
 	var have18 := not kit.model_aabb("munitionskisten_1945").size.is_zero_approx()
-	_build_garden(rng)
+	_build_garden(m, rng)
 	for si in COURT_SECTIONS.size():
 		var sec: String = COURT_SECTIONS[si]
 		var cands := _candidates([sec], 3.0, 5.0)
@@ -873,7 +855,7 @@ func _build_cover(m: Node) -> void:
 ## Pflaster-Kies-Übergang und Grasrand (Pack 18). Abstand zum Weg; Bäume nur mit Stammkollision.
 var garden: Array = []
 
-func _build_garden(rng: RandomNumberGenerator) -> void:
+func _build_garden(m: Node, rng: RandomNumberGenerator) -> void:
 	if kit.model_aabb("brunnen_holzdach").size.is_zero_approx():
 		return
 	var center := Vector2.INF
@@ -890,8 +872,8 @@ func _build_garden(rng: RandomNumberGenerator) -> void:
 		center = cands[cands.size() / 2]
 	cands = cands.filter(func(q): return q.distance_to(center) < 30.0 and path_info(q)[0] > 4.0)
 	cands.sort_custom(func(a, b): return a.distance_to(center) < b.distance_to(center))
-	var plan := [["brunnen_holzdach", 2.2, true], ["obstbaum_apfel_sommer", 2.2, false], ["obstbaum_birne_sommer", 2.2, false],
-		["obstbaum_apfel_sommer", 2.2, false], ["gemuesebeet_kohl", 1.8, true], ["gemuesebeet_moehren", 1.8, true],
+	var plan := [["brunnen_holzdach", 2.2, true], ["ez_fruit_m", 3.0, false], ["ez_fruit_s", 2.6, false],
+		["ez_fruit_m", 3.0, false], ["gemuesebeet_kohl", 1.8, true], ["gemuesebeet_moehren", 1.8, true],
 		["hecke_sommer_4m", 2.8, true], ["hecke_sommer_4m", 2.8, true], ["hof_pflaster_kies_4x4", 2.4, false],
 		["hof_grasrand_4m", 2.4, false]]
 	for it in plan:
@@ -900,10 +882,14 @@ func _build_garden(rng: RandomNumberGenerator) -> void:
 				continue
 			var y := terrain.height(q.x, q.y)
 			var pdir: Vector2 = path_info(q)[1]
-			var yaw: float = rng.randf() * TAU if String(it[0]).begins_with("obst") else -pdir.angle()
+			var yaw: float = rng.randf() * TAU if String(it[0]).begins_with("ez_") else -pdir.angle()
 			var xf := Transform3D(Basis(Vector3.UP, yaw), Vector3(q.x, y - 0.03, q.y))
-			kit.prop(String(it[0]), xf, it[2])
-			if String(it[0]).begins_with("obst"):
+			if String(it[0]) == "hecke_sommer_4m" and _lb_mats.has("c_hedge"):
+				dressing.garden_hedge(self, q, pdir)
+			elif not String(it[0]).begins_with("ez_"):
+				kit.prop(String(it[0]), xf, it[2])
+			else:
+				dressing.garden_tree(m, String(it[0]), xf)
 				kit.col.box(Transform3D(Basis(), Vector3(q.x, y + 1.0, q.y)), Vector3(0.35, 2.0, 0.35), "c_wood", false, true)
 			_blocked.append([q, float(it[1])])
 			garden.append({"model": it[0], "pos": Vector3(q.x, y, q.y)})
@@ -973,7 +959,15 @@ func _fc(k: int) -> Vector2:
 	return Vector2(float(_fg.ox) + (k % int(_fg.nx)) + 0.5, float(_fg.oz) + (k / int(_fg.nx)) + 0.5)
 
 
-func _mark_corridor(g: Vector2, dir: Vector2) -> void:
+## Liegt p höchstens w neben dem Durchgang (g, dir)? Dann gibt es dort schon einen Weg durch das Gebäude
+func _in_corridor(p: Vector2, g: Vector2, dir: Vector2, w: float) -> bool:
+	var iv := _corridor(g, dir)
+	var l := p - g
+	return iv.x <= iv.y and absf(l.dot(dir.orthogonal())) < w and l.dot(dir) > iv.x - 2.0 and l.dot(dir) < iv.y + 2.0
+
+
+## Durchgang durch alle Gebäude an g entlang dir: (t0, t1), leer = (INF, -INF)
+func _corridor(g: Vector2, dir: Vector2) -> Vector2:
 	var t0 := INF
 	var t1 := -INF
 	for e in _fp_boxes:
@@ -983,6 +977,13 @@ func _mark_corridor(g: Vector2, dir: Vector2) -> void:
 		if not iv.is_empty():
 			t0 = minf(t0, iv.t0)
 			t1 = maxf(t1, iv.t1)
+	return Vector2(t0, t1)
+
+
+func _mark_corridor(g: Vector2, dir: Vector2) -> void:
+	var iv := _corridor(g, dir)
+	var t0 := iv.x
+	var t1 := iv.y
 	if t0 == INF:
 		return
 	var a := g + dir * (t0 - 1.5)
@@ -1017,7 +1018,8 @@ func _flood_f(start: int) -> void:
 			if (o == 1 or o == -1) and n / nx != k / nx:
 				continue
 			var c := _fc(n)
-			if absf(terrain.height(c.x, c.y) - hk) > 1.0:
+			# im Gebäude = Durchgang mit eigener, gleichmäßig geneigter Bodenplatte
+			if not _fg.bld[k] and not _fg.bld[n] and absf(terrain.height(c.x, c.y) - hk) > 1.0:
 				continue
 			reach[n] = 1
 			q.append(n)
@@ -1112,7 +1114,8 @@ func _plan_f_access(gps: Array) -> void:
 						sol1 = s
 					elif _fg.reach[k]:
 						var q := cp + dv * s
-						if sol0 > 0.0 and s < best_len and absf(terrain.height(q.x, q.y) - terrain.height(cp.x, cp.y)) < 2.0:
+						if sol0 > 0.0 and s < best_len and absf(terrain.height(q.x, q.y) - terrain.height(cp.x, cp.y)) < maxf(2.0, 0.45 * (sol1 - sol0)) \
+								and _level_way(cp, q):
 							best_len = s
 							best_mid = cp + dv * ((sol0 + sol1) * 0.5)
 							best_dir = dv
@@ -1149,6 +1152,21 @@ func _plan_f_access(gps: Array) -> void:
 			img.set_pixel(k % int(_fg.nx), k / int(_fg.nx), col)
 		img.resize(int(_fg.nx) * 4, int(_fg.nz) * 4, Image.INTERPOLATE_NEAREST)
 		img.save_png(ProjectSettings.globalize_path("res://test_output/castle_f_grid.png"))
+
+
+## Gleichmäßige Rampe a–b machbar? Wo das Gelände > 1 m über der Linie liegt, wird der Durchgang zum Tunnel (Gelände
+## abgetragen, castle_terrain.carve) – das geht nur, wenn dort beidseits 5 m Gebäude darüber stehen (kein Loch im Hof)
+func _level_way(a: Vector2, b: Vector2) -> bool:
+	var ya: float = terrain.height(a.x, a.y)
+	var yb: float = terrain.height(b.x, b.y)
+	for i in range(1, int(a.distance_to(b))):
+		var p := a.move_toward(b, float(i))
+		if _fg.bld[_fi(p)] and terrain.height(p.x, p.y) > lerpf(ya, yb, i / a.distance_to(b)) + 1.0:
+			for w in [-5.0, -2.5, 0.0, 2.5, 5.0]:
+				var k := _fi(p + (b - a).normalized().orthogonal() * w)
+				if k < 0 or _fg.bld[k] != 1:
+					return false
+	return true
 
 
 func _reachable_f(p: Vector2) -> bool:
@@ -1222,8 +1240,8 @@ const ZONE_NAMES := {"A": "A – Nordhof", "B": "B – Gartenhof", "C": "C – M
 const ZONE_SIZES := [[44.0, 30.0], [40.0, 28.0], [44.0, 22.0], [36.0, 26.0], [40.0, 20.0], [32.0, 24.0], [34.0, 18.0],
 	[28.0, 22.0], [30.0, 16.0], [24.0, 18.0], [24.0, 14.0], [20.0, 14.0], [16.0, 12.0]]
 const ZONE_HEIGHT := 10.0          # Quaderhöhe (Net.zone_contains: ±H/2 + 2 m um die Mitte 1 m über dem Boden)
-const ZONE_SLOTS := 8              # Spawnplätze je Zone (castle.gd behält nach der Netz-/Sichtprüfung bis 6, mind. 4)
-const SPAWNS_PER_SET := 8
+const ZONE_SLOTS := 12             # Spawnplätze je Zone (castle.gd behält nach der Netz-/Sichtprüfung bis 10, mind. 4)
+const SPAWNS_PER_SET := 16
 
 
 static func centroid(poly: PackedVector2Array) -> Vector2:
@@ -1357,8 +1375,29 @@ static func _in_zone_2d(zones: Array, p: Vector2, margin: float) -> bool:
 	return false
 
 
-## n Starts in den Abschnitten secs (weit gestreut: jeweils der Punkt mit dem größten Abstand zu den gewählten),
-## abseits des Hauptwegs und der Zonen; Blick entlang des Wegs zur Gegenseite (Team 0 nach Süden, 1 nach Norden)
+## Geschützter Platz: Gebäude ≤ 5 m, Bering ≤ 6 m oder Deckung/Baum/Hecke ≤ 5 m
+func _sheltered(p: Vector2) -> bool:
+	return in_building(p, 5.0) or boundary_dist(p) < 6.0 or cover.any(func(c): return Vector2(c.x, c.z).distance_to(p) < 5.0)
+
+
+## Blickrichtung ins Freie: weiteste freie Strecke (≤ 25 m) unter 12 Richtungen, prefer (Einheitsvektor) leicht bevorzugt
+func _open_dir(p: Vector2, prefer: Vector2) -> Vector2:
+	var best := prefer
+	var bs := -INF
+	for i in 12:
+		var d := Vector2.from_angle(TAU * i / 12.0)
+		var s := 2.0
+		while s < 25.0 and not in_building(p + d * s) and Geometry2D.is_point_in_polygon(p + d * s, boundary):
+			s += 1.5
+		if s + 8.0 * d.dot(prefer) > bs:
+			bs = s + 8.0 * d.dot(prefer)
+			best = d
+	return best
+
+
+## n Starts in den Abschnitten secs: der erste nahe der Mitte außerhalb der Zonen (Basis der Fahrzeuge), die übrigen gestreut,
+## abwechselnd offene Hofplätze und geschützte Plätze (Hauswand, Bering, Deckung). Blick ins Freie, bevorzugt entlang des
+## Wegs zur Gegenseite (Team 0 nach Süden, 1 nach Norden)
 func _pick_spawns(secs: Array, n: int, team: int, zones: Array) -> Array:
 	var cands := _candidates(secs, 3.0, 6.0).filter(func(p): return path_info(p)[0] > 1.5 and not blocked(p, 1.0) \
 		and not _in_zone_2d(zones, p, 2.0))
@@ -1373,6 +1412,10 @@ func _pick_spawns(secs: Array, n: int, team: int, zones: Array) -> Array:
 			if (p as Vector2).distance_to(cen) < first.distance_to(cen):
 				first = p
 		chosen.append(first)
+	cands = _candidates(secs, 2.0, 3.0).filter(func(p): return path_info(p)[0] > 2.5 and not blocked(p, 1.0) and not near_passage(p, 5.0))
+	var shelter := {}
+	for p in cands:
+		shelter[p] = _sheltered(p)
 	while chosen.size() < n and chosen.size() < cands.size():
 		var far := Vector2.ZERO
 		var fd := -1.0
@@ -1380,10 +1423,12 @@ func _pick_spawns(secs: Array, n: int, team: int, zones: Array) -> Array:
 			var md := INF
 			for q in chosen:
 				md = minf(md, (p as Vector2).distance_to(q))
+			if md > 4.0 and shelter[p] == (chosen.size() % 2 == 1):
+				md *= 1.8
 			if md > fd:
 				fd = md
 				far = p
-		if fd < 3.0:
+		if fd < 4.0:
 			break
 		chosen.append(far)
 	var out: Array = []
@@ -1393,6 +1438,7 @@ func _pick_spawns(secs: Array, n: int, team: int, zones: Array) -> Array:
 			d = -d
 		elif team < 0:
 			d = (cen - p).normalized() if cen.distance_to(p) > 1.0 else d
+		d = _open_dir(p, d)
 		out.append({"pos": [p.x, p.y], "team": team, "yaw": atan2(-d.x, -d.y)})
 		_blocked.append([p, 1.6])
 	return out

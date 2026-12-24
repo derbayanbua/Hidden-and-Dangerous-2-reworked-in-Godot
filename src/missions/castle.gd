@@ -364,7 +364,7 @@ func mp_spawns() -> Array:
 
 
 ## Nach dem Navmesh: Spawnplätze je Zone prüfen und ordnen – auf dem Netz, Soldatenkapsel frei, bevorzugt ohne
-## Sichtlinie (Augenhöhe, Ebene 1) zu den Nachbarzonen (Gegner an der Front). Behalten: die besten 6 (mind. 4; zu
+## Sichtlinie (Augenhöhe, Ebene 1) zu den Nachbarzonen (Gegner an der Front). Behalten: die besten 10 (mind. 4; zu
 ## wenige gültige → Liste unverändert). Auf allen Rechnern gleich (gleiche Geometrie).
 var slots_refined := false
 var slot_stats := {}       ## Zonen-ID → {kept, valid, hidden}
@@ -404,9 +404,9 @@ func _refine_slots() -> void:
 		scored.sort_custom(func(a, b): return float(a[0]) > float(b[0]))
 		var st := {"valid": scored.size(), "hidden": scored.filter(func(e): return e[2]).size(), "kept": (z.slots as Array).size()}
 		if scored.size() >= 4:
-			z.slots = scored.slice(0, mini(scored.size(), 6)).map(func(e): return e[1])
+			z.slots = scored.slice(0, mini(scored.size(), 10)).map(func(e): return e[1])
 			st.kept = (z.slots as Array).size()
-			st.hidden = scored.slice(0, mini(scored.size(), 6)).filter(func(e): return e[2]).size()
+			st.hidden = scored.slice(0, mini(scored.size(), 10)).filter(func(e): return e[2]).size()
 		slot_stats[z.name] = st
 	print("CASTLE_SLOTS ", slot_stats)
 

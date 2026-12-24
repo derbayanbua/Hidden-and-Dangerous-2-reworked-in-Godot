@@ -117,7 +117,11 @@ func _run() -> void:
 			var gp: Vector3 = r.inner_gate.pos
 			var out: Vector3 = r.inner_gate.out
 			var side := Vector3(-out.z, 0, out.x)
-			var e1 := gp + out * 11.0 + side * 2.5
+			var e1 := gp + out * 11.0
+			for o in [2.5, -2.5, 0.0]:
+				if not r.in_building(Vector2(e1.x + side.x * o, e1.z + side.z * o), 1.0):
+					e1 += side * o
+					break
 			list.append(["castle/innere_grenze_tor", Vector3(e1.x, m.ground_y(e1.x, e1.z) + 1.7, e1.z), gp + Vector3.UP * 1.6, 70.0])
 			var e2 := gp + out * 35.0 + side * 18.0
 			list.append(["castle/innere_grenze_oben", Vector3(e2.x, gp.y + 28.0, e2.z), gp - out * 10.0, 60.0])
@@ -155,6 +159,18 @@ func _run() -> void:
 					name = "castle/tor_" + String(d.name).replace("|", "")
 			var a: Vector2 = pc + dir * (float(pas.t0) - 6.0)
 			var b: Vector2 = pc + dir * (float(pas.t1) + 6.0)
+			var tm := (float(pas.t0) + float(pas.t1)) * 0.5
+			var pm := pc + dir * tm
+			var eye := Vector3(pm.x, r.buildings.passage_top(pas, tm) - 1.8, pm.y)
+			a = pc + dir * (float(pas.t0) + 0.5)      # kein Ende frei einsehbar → im Durchgang
+			for e in [[-1.0, 6.0], [1.0, 6.0], [-1.0, 4.0], [1.0, 4.0], [-1.0, 2.5], [1.0, 2.5]]:   # Ende mit freier Sicht
+				var q: Vector2 = pc + dir * ((float(pas.t0) if e[0] < 0.0 else float(pas.t1)) + e[0] * e[1])
+				var ray := PhysicsRayQueryParameters3D.create(Vector3(q.x, floor_at.call(q, top) + 1.7, q.y), eye, 1)
+				ray.hit_back_faces = true
+				if not r.in_building(q, 1.0) and get_viewport().find_world_3d().direct_space_state.intersect_ray(ray).is_empty():
+					b = pc + dir * ((float(pas.t1) if e[0] < 0.0 else float(pas.t0)) - e[0] * 6.0)
+					a = q
+					break
 			list.append([name, Vector3(a.x, floor_at.call(a, top) + 1.7, a.y), Vector3(b.x, floor_at.call(b, top) + 1.5, b.y), 70.0])
 			k += 1
 		for i in r.kit.gate_points.size():
@@ -206,7 +222,12 @@ func _run() -> void:
 			var mid: Vector3 = (br.a + br.b) * 0.5
 			var dir3: Vector3 = (br.b - br.a).normalized()
 			var side := Vector3(-dir3.z, 0, dir3.x)
-			list.append(["castle/bruecke_%d" % i, mid + side * 25.0 + Vector3.UP * 4.0, mid, 60.0])
+			var bc := mid + side * 25.0 + Vector3.UP * 4.0
+			for o in [25.0, -25.0, 18.0, -18.0, 12.0, -12.0]:
+				bc = mid + side * o + Vector3.UP * 4.0
+				if space.intersect_ray(PhysicsRayQueryParameters3D.create(mid + Vector3.UP * 2.5, bc, 1)).is_empty():
+					break
+			list.append(["castle/bruecke_%d" % i, bc, mid, 60.0])
 		# Hofausstattung (castle_dressing): Außentreppe der Hauptburg, Baumpark, Grabenzaun
 		var dr = r.dressing
 		for i in dr.stairs.size():
@@ -257,6 +278,26 @@ func _run() -> void:
 			if m.ground_y(fp.x, fp.z) < fa.y - 1.5:
 				fp = fa - fn * 6.0
 			list.append(["castle/grabenzaun", Vector3(fp.x, m.ground_y(fp.x, fp.z) + 1.7, fp.z), fa + Vector3.UP * 0.2 - (fp - fa) * 0.6, 70.0])
+		# Kapelle, Treppengiebelhaus, langer Bau im Hof D: vom Weg aus (Fassaden)
+		for i in r.buildings.ids.size():
+			var bid: String = r.buildings.ids[i]
+			if not r.buildings.LayoutScript.BUILDING_STYLE.has(bid):
+				continue
+			var fc := Vector2.ZERO
+			for q in r.buildings.footprints[i]:
+				fc += q / r.buildings.footprints[i].size()
+			var bestp := Vector2.INF
+			for sm in r.dressing._path_samples(r, r.section_of(fc), 4.0):
+				if absf((sm[0] as Vector2).distance_to(fc) - 34.0) < absf(bestp.distance_to(fc) - 34.0):
+					bestp = sm[0]
+			if bestp.is_finite():
+				var by: float = m.ground_y(bestp.x, bestp.y)
+				list.append(["castle/bau_" + bid.get_slice("_", 0), Vector3(bestp.x, by + 1.8, bestp.y), Vector3(fc.x, by + 6.0, fc.y), 70.0])
+		for i in mini(r.spawn_sets.get("dm", []).size(), 48):
+			if i % 9 == 4:
+				var sp: Dictionary = m.mp_spawns()[i]
+				var fw := Vector3(-sin(sp.yaw), 0, -cos(sp.yaw))
+				list.append(["castle/start_%02d" % i, sp.pos + Vector3.UP * 1.5, sp.pos + Vector3.UP * 1.4 + fw * 5.0, 70.0])
 		for e in list:
 			var name: String = e[0]
 			if not only.is_empty() and not only.any(func(o): return name.get_file().begins_with(o)):

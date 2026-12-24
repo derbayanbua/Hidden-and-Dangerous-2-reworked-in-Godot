@@ -123,6 +123,13 @@ const KIT_MATERIALS := [
 	["c_pebble", "flusskiesel_pflaster", 0.83, Color.WHITE],
 	["c_sand", "sandweg_hell", 0.5, Color(0.88, 0.86, 0.82)],
 	["c_hedge", "schnitthecke", 1.0, Color.WHITE],
+	# Fensterloser Putz im Farbton der jeweiligen Fassadentextur (Mittelwerte angeglichen)
+	["c_plain1", "putz_creme", 0.3, Color(0.98, 1.02, 1.12)], ["c_plain2", "kalkputz_abgewittert", 0.25, Color(1.13, 1.12, 1.11)],
+	["c_plain4", "putz_creme", 0.3, Color(0.96, 0.97, 1.0)],
+	# Kapelle im Gartenhof: ockergelber Putz, Turm aus grauem Haustein, Kupferhelm (nur Farbtöne vorhandener Texturen)
+	["c_ochre", "putz_creme", 0.3, Color(1.0, 0.86, 0.62)],
+	["c_ashlar", "tuffmauer_moertel", 0.35, Color(0.82, 0.87, 0.93)],
+	["c_copper", "putz_creme", 0.6, Color(0.4, 0.68, 0.64)],
 ]
 
 
@@ -164,7 +171,7 @@ static func apply_kit_materials(lb: LevelBuilder) -> void:
 	lb._mats["c_slope"] = sl
 
 
-## Fassaden/Dächer/Gelände aus dem Burgfassaden-Pack (kit/textures): [Schlüssel, Set, triplanar (Kacheln je m) oder 0 = UV]
+## Fassaden/Dächer/Gelände aus dem Burgfassaden-Pack (kit/textures): [Schlüssel, Set, triplanar (Kacheln je m) oder 0 = UV, Farbton optional]
 ## Fassaden-UV: Breite/Höhe der Textur in Metern (FACADE_SIZE), 4-m-Geschosse.
 const PACK17 := [
 	["f_kalk1", "kalkputz_geschoss_8m", 0.0], ["f_kalk2", "kalkputz_fenster_2g_8m", 0.0],
@@ -174,11 +181,22 @@ const PACK17 := [
 	["f_retain", "hang_stuetzmauer_alt", 0.0],
 	["r_bib1", "dach_biberschwanz_alt", 0.0], ["r_bib2", "dach_biberschwanz_verwittert", 0.0],
 	["r_mn1", "dach_moench_nonne_alt", 0.0], ["r_mn2", "dach_moench_nonne_verwittert", 0.0],
-	["c_rock", "nagelfluh_konglomerat", 0.18], ["c_rock2", "nagelfluh_moosig", 0.18],
+	["c_rock", "nagelfluh_konglomerat", 0.45], ["c_rock2", "nagelfluh_moosig", 0.45],
 	["c_ditch", "graben_erde_gras", 0.2], ["c_retain", "hang_stuetzmauer_alt", 0.25],
+	["f_gothic_o", "kapelle_spitzbogen_8m", 0.0, Color(1.0, 0.86, 0.62)],
 ]
 const FACADE_SIZE := {"f_kalk1": Vector2(8, 4), "f_kalk2": Vector2(8, 8), "f_kalk3": Vector2(8, 12), "f_kalk4": Vector2(8, 16),
-	"f_gothic": Vector2(8, 8), "f_palas": Vector2(8, 8), "f_tuff": Vector2(8, 4), "f_tuffwin": Vector2(8, 4), "f_retain": Vector2(4, 4)}
+	"f_gothic": Vector2(8, 8), "f_gothic_o": Vector2(8, 8), "f_palas": Vector2(8, 8), "f_tuff": Vector2(8, 4), "f_tuffwin": Vector2(8, 4), "f_retain": Vector2(4, 4)}
+## Fensterachsen je Texturbreite und Höhe einer Fensterreihe [m]: Fassaden werden auf ganze Achsen/Reihen eingepasst,
+## damit kein Fenster an Hauskanten oder Traufe angeschnitten wird
+const FACADE_BAYS := {"f_kalk1": [3, 4.0], "f_kalk2": [3, 4.0], "f_kalk3": [3, 4.0], "f_kalk4": [4, 4.0],
+	"f_gothic": [2, 8.0], "f_gothic_o": [2, 8.0], "f_palas": [2, 8.0], "f_tuff": [2, 0.0], "f_tuffwin": [1, 0.0]}
+## Fensterloser Putz zur Fassade (Giebeldreiecke, schmale Wandstücke)
+const FACADE_PLAIN := {"f_kalk1": "c_plain1", "f_kalk2": "c_plain2", "f_kalk3": "c_plain1", "f_kalk4": "c_plain4",
+	"f_gothic": "c_plain2", "f_gothic_o": "c_ochre", "f_palas": "c_plain4"}
+## Einzelne Gebäude mit eigener Gestaltung: facade = feste Fassade, spire = schlanker Turm über dem Langhaus, steps = Treppengiebel
+const BUILDING_STYLE := {"b3_kapelle": {"facade": "f_gothic_o", "spire": true},
+	"c3_bau": {"facade": "f_kalk2", "steps": true}, "d3_bau": {"facade": "f_tuffwin"}}
 const ROOF_MATS := ["r_bib1", "r_bib2", "r_mn1", "r_mn2"]
 
 
@@ -189,6 +207,8 @@ static func apply_pack17_materials(lb: LevelBuilder) -> void:
 			continue    # Datei fehlt: bisheriges Material bleibt (Schlüssel fällt in castle_buildings zurück)
 		var m := StandardMaterial3D.new()
 		m.albedo_texture = alb
+		if s.size() > 3:
+			m.albedo_color = s[3]
 		m.roughness = 1.0
 		var nrm := _kit_tex(s[1] + "_normal.png")
 		if nrm:
@@ -208,6 +228,22 @@ static func apply_pack17_materials(lb: LevelBuilder) -> void:
 			# Daten-Wand-/Dachflächen beidseitig: einzelne verdreht orientierte Teilflächen ließen sonst Himmelsstreifen durch
 			m.cull_mode = BaseMaterial3D.CULL_DISABLED
 		lb._mats[String(s[0])] = m
+
+
+## Bodenmaterial der Höfe: Gras, Hang, Fels, Grabensohle und Kiesel in einem Shader nach Vertexfarbe gemischt
+static func apply_ground_material(lb: LevelBuilder) -> void:
+	var sm := ShaderMaterial.new()
+	sm.shader = load("res://src/maps/castle/castle_ground.gdshader")
+	var scales := []
+	for e in [["grass", "c_grass"], ["rock", "c_rock"], ["ditch", "c_ditch"], ["pebble", "c_pebble"]]:
+		var m: StandardMaterial3D = lb._mats.get(e[1], lb._mats["c_moss"])
+		sm.set_shader_parameter(e[0] + "_alb", m.albedo_texture)
+		sm.set_shader_parameter(e[0] + "_nrm", m.normal_texture)
+		sm.set_shader_parameter(e[0] + "_col", m.albedo_color)
+		scales.append(m.uv1_scale.x)
+	sm.set_shader_parameter("slope_col", (lb._mats["c_slope"] as StandardMaterial3D).albedo_color)
+	sm.set_shader_parameter("scales", Vector4(scales[0], scales[1], scales[2], scales[3]))
+	lb._mats["c_ground"] = sm
 
 
 static func has_mat(lb: LevelBuilder, key: String) -> bool:

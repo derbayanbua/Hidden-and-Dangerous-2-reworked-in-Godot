@@ -79,6 +79,26 @@ func _aim_at(me: Soldier, target: Vector3) -> void:
 	me.look_pitch = atan2(d.y, Vector2(d.x, d.z).length())
 
 
+## Zum nächsten gegnerischen Bot laufen. Ein reglos stehender Spieler bekam nur Kontakt, wenn ein Bot auf seinem Platz
+## einstieg – besetzte Spawnpunkte vergibt der Server nicht mehr.
+func _walk_to_bot(me: Soldier) -> void:
+	var foes := _bots().filter(func(b): return b.team != me.team)
+	if foes.is_empty():
+		return
+	var pos := me.global_position
+	foes.sort_custom(func(a, b): return pos.distance_squared_to(a.global_position) < pos.distance_squared_to(b.global_position))
+	for p in NavigationServer3D.map_get_path(me.get_world_3d().navigation_map, pos, foes[0].global_position, true):
+		if Vector2(p.x - pos.x, p.z - pos.z).length() > 0.5:
+			_aim_at(me, Vector3(p.x, pos.y + 1.5, p.z))
+			Input.action_press("move_forward")
+			return
+
+
+func _release_keys() -> void:
+	for a in ["move_forward", "aim", "fire"]:
+		Input.action_release(a)
+
+
 func _run() -> void:
 	await frames(10)
 	var cfg := ProjectSettings.globalize_path("res://test_output/test_mp_bots_online.cfg")
@@ -128,7 +148,10 @@ func _run() -> void:
 			moved += 1
 	check(moved >= 2, "KI-Soldaten bewegen sich (Server-Gehirn aktiv)", "%d von %d" % [moved, _bots().size()])
 	# --- Setup bestätigen → Spawn mit Spawn-Schutz ---
-	Net.confirm_setup()
+	# AKZEPTIEREN wie Klick: schließt auch das Menü, sonst bleiben Laufen und Feuern des Spielers gesperrt
+	var pm = Game.current_mission().get_node_or_null("PauseMenu")
+	check(await wait_for(func(): return pm != null and is_instance_valid(pm.player_setup), 60.0), "SPIELER-SETUP geöffnet")
+	pm.player_setup.accept()
 	var spawned := func() -> bool: return _me() != null and _me().alive
 	check(await wait_for(spawned, 60.0), "Nach AKZEPTIEREN gespawnt")
 	var me := _me()
@@ -145,9 +168,9 @@ func _run() -> void:
 	# Feuern während des Schutzes: lokal gesperrt
 	var w = me.current_weapon()
 	var ammo0: int = w.in_mag if w else -1
-	me.trigger = true
+	Input.action_press("fire")
 	await frames(20)
-	me.trigger = false
+	Input.action_release("fire")
 	check(w != null and w.in_mag == ammo0, "Feuern während Spawn-Schutz gesperrt (keine Munition verbraucht)",
 		"%d -> %d" % [ammo0, w.in_mag if w else -1])
 	# Server verwirft Schüsse während des Schutzes (manipulierter Client sendet trotzdem)
@@ -168,15 +191,18 @@ func _run() -> void:
 	var hurt := false
 	var bot_hp0 := {}
 	var t_end := Time.get_ticks_msec() + 240000
-	var last_bot_shots := 0
+	var walked := 0.0
+	var walk_from := me.global_position
 	while Time.get_ticks_msec() < t_end:
 		await frames(2)
 		me = _me()
 		if me == null or not me.alive:
 			hurt = true        # gestorben = beschossen
 			var back := func() -> bool: return _me() != null and _me().alive
+			_release_keys()
 			await wait_for(back, 30.0)
 			continue
+		walked = maxf(walked, me.global_position.distance_to(walk_from))
 		if me.health < hp_start - 0.01 or not Net.hurt_log.is_empty():
 			hurt = true
 		for e in Net.hit_log:
@@ -197,20 +223,20 @@ func _run() -> void:
 				bd = d
 				best = b
 		if best != null and bd < 90.0:
+			Input.action_release("move_forward")
 			_aim_at(me, best.global_position + Vector3(0, 1.2, 0))
-			me.aiming = true
-			me.trigger = not me.trigger
-			var cw = me.current_weapon()
-			if cw and cw.in_mag <= 0:
-				me.trigger = false
-				me.reload()
+			Input.action_press("aim")
+			if Input.is_action_pressed("fire"):
+				Input.action_release("fire")
+			else:
+				Input.action_press("fire")
 		else:
-			me.trigger = false
+			_release_keys()
+			_walk_to_bot(me)
 		if hurt and hits_on_bots > 0 and bot_hp_dropped:
 			break
-	me = _me()
-	if me:
-		me.trigger = false
+	_release_keys()
+	check(walked > 1.0 or (hurt and hits_on_bots > 0), "Spieler läuft zu den Bots (oder hatte sofort Kontakt)", "%.1f m" % walked)
 	check(hits_on_bots > 0, "Server bestätigt Treffer auf KI-Soldaten", str(hits_on_bots))
 	check(bot_hp_dropped, "KI-Soldat nimmt Schaden (Gesundheit sinkt beim Client)")
 	check(hurt, "KI-Soldaten erkennen und beschießen den Client", "hurt_log %d" % Net.hurt_log.size())
