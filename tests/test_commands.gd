@@ -64,6 +64,55 @@ func voice_has(cm: CommandMenu, s: Soldier, event: int, id: int) -> bool:
 	return cm.voice_ids(s, event).has(id)
 
 
+## Befehl geben und Antworten der Kameraden mitschreiben: [Soldat, Satz-ID, Spielzeit in s]
+func _replies(cm: CommandMenu, digits: Array) -> Array:
+	var out: Array = []
+	var st := {"t": 0.0, "last": cm.last_speech}
+	var rec := func():
+		st.t += get_process_delta_time()
+		if not is_same(st.last, cm.last_speech):
+			st.last = cm.last_speech
+			if cm.last_speech.size() == 2 and cm.last_speech[0] != cm.controller.active:
+				out.append([cm.last_speech[0], cm.last_speech[1], st.t])
+	get_tree().process_frame.connect(rec)
+	await cmd("command_all", digits)
+	await seconds(4.0)
+	get_tree().process_frame.disconnect(rec)
+	return out
+
+
+## DH2-SND2: je Empfänger eine Bestätigung, 300 + rand·200 ms nach der vorigen (0x455AF0/0x45672D)
+func _acknowledgements(cm: CommandMenu, sq: SquadManager, mates: Array[Soldier]) -> void:
+	var info := func(r: Array) -> String:
+		return str(r.map(func(x): return "%s %d %.2f" % [x[0].soldier_name, x[1], x[2]]))
+	var all_say := func(r: Array, who: Array, event: int) -> bool:
+		return r.map(func(x): return x[0]) == who and r.all(func(x): return voice_has(cm, x[0], event, x[1]))
+	var r := await _replies(cm, [1, 4])
+	check(all_say.call(r, mates, CommandMenu.EV_ACK), "Jeder Kamerad bestätigt einmal („Klar doch!“ …)", info.call(r))
+	var gaps := r.size() > 1
+	for i in range(1, r.size()):
+		gaps = gaps and r[i][2] - r[i - 1][2] > 0.29 and r[i][2] - r[i - 1][2] < 0.8
+	check(gaps, "Abstand der Bestätigungen 0,3–0,5 s (+ Bilddauer)", info.call(r))
+	r = await _replies(cm, [4, 1])
+	check(all_say.call(r, mates, CommandMenu.EV_ACK + 1), "Leiser Befehl: geflüsterte Bestätigungen", info.call(r))
+	# Taktik-Plan = nicht leere Liste +0x250
+	var planner := sq.brain_of(mates[0])
+	planner.set_order(SquadBrain.Order.MOVE, mates[0].global_position)
+	planner.plan = true
+	r = await _replies(cm, [1, 4])
+	check(all_say.call(r, mates.slice(1), CommandMenu.EV_ACK), "Kamerad mit Taktik-Plan bestätigt nicht", info.call(r))
+	planner.set_order(SquadBrain.Order.HOLD)
+	var formation := sq.formation
+	sq.set_formation(SquadManager.Formation.COLUMN)
+	r = await _replies(cm, [7, 1])
+	check(r.is_empty() and sq.formation == SquadManager.Formation.WEDGE, "Formationswechsel ohne Bestätigung", info.call(r))
+	sq.set_formation(formation)
+	Game.cli["snd1"] = "0"
+	r = await _replies(cm, [1, 4])
+	check(all_say.call(r, [mates[0]], CommandMenu.EV_ACK), "--snd1=0: nur der erste antwortet", info.call(r))
+	Game.cli.erase("snd1")
+
+
 func _run() -> void:
 	for i in 600:
 		if mission() and mission().squad and mission().squad.leader():
@@ -139,13 +188,11 @@ func _run() -> void:
 		all_follow = all_follow and sq.brain_of(mm).order == SquadBrain.Order.FOLLOW and not sq.brain_of(mm).quiet
 	check(not cm.is_open and cm.last_command == 0 and all_follow, "Bewegung › Folgt mir: alle folgen, Menü schließt")
 	if FileAccess.file_exists(cache + "/commands.json"):
-		check(cm.last_speech.size() == 2 and cm.last_speech[0] == lead and voice_has(cm, lead, 0, cm.last_speech[1])
-			and FileAccess.file_exists(cache + "/sounds/%08d.wav" % cm.last_speech[1]),
-			"Sprachausgabe „Folgt mir“ (Originalaufnahme)", str(cm.last_speech))
-	await seconds(1.5)
-	if FileAccess.file_exists(cache + "/commands.json"):
-		var who: Soldier = cm.last_speech[0]
-		check(who != lead and (voice_has(cm, who, CommandMenu.EV_ACK, cm.last_speech[1])), "Kamerad bestätigt („Klar doch!“ …)")
+		check(voice_has(cm, lead, 0, cm.last_order_voice)
+			and FileAccess.file_exists(cache + "/sounds/%08d.wav" % cm.last_order_voice),
+			"Sprachausgabe „Folgt mir“ (Originalaufnahme)", str(cm.last_order_voice))
+		await seconds(2.5)
+		await _acknowledgements(cm, sq, mates)
 	await cmd("command_all", [1, 4])
 	check(sq.brain_of(mates[0]).order == SquadBrain.Order.HOLD and not sq.brain_of(mates[0]).strict_hold, "Stehen bleiben")
 	await cmd("command_all", [1, 5])

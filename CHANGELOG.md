@@ -1,5 +1,66 @@
 # Changelog
 
+## 0.13.2 (25.12.2026)
+
+**DE**
+- **Zum Alarmort laufen wie im Original (`HUMAN_MoveToAlarm`):** Der Alarm ist mit dem Befehl freigegeben, ein neuer Reiz
+  unterwegs löst also wieder `OnAlarm` aus. Das Skript wartet bis zur Ankunft, danach sieht sich der Gegner um.
+- **Untersuchen (`HUMAN_Investigate`):** Die Figur spielt am Ziel die Originalbewegung (Hantieren), und das Skript wartet bis
+  zu deren Ende. Vorher sah sie sich nur vier Sekunden um (Arzt in AFRICA3, Wachen im Archiv in AFRICA5).
+- **Drehen ohne Wartezeit (`HUMAN_TurnAt`, `HUMAN_TurnAtNearestPlayer`):** Das Skript läuft wie im Original sofort weiter;
+  die zusätzlichen 0,4 s je Aufruf entfallen.
+- **Truppfunk wie im Original:** Kameraden melden jetzt auch „Feindkontakt“ (Feind unter 20 m), „Feind verloren“, „Unter
+  Beschuss“, „Getroffen“ und „Das war knapp“, jeweils mit den Sperrzeiten des Originals. Bei leisen Befehlen flüstern sie.
+  „Feind getötet“ ist nur noch 0,3 s gesperrt (vorher 3 s), „In meiner Schusslinie“ 7 s (vorher 8 s).
+- **Moral der Gegner:** Ein Abschuss hebt die Moral um 10, ein eigener Treffer senkt sie um 15, eine entdeckte Leiche oder
+  ein gehörter Todesschrei um je 5. Knapper Beschuss senkt sie um 2, und der Gegner ruft „Was ist los?“. Die Moral steigt
+  nie über den Grundwert der Figur, auch nicht am Alarmende.
+- **Alarmort wie im Original:** Der Reiz, der den Alarm auslöst (Sicht, Geräusch, Treffer, Leiche, Todesschrei), legt den
+  Alarmort fest. Weitere Reize während des Alarms verschieben ihn nicht mehr, gesperrte Alarmarten setzen ihn nicht.
+- **Treffer und Tote wie im Original:** Wer in den ersten 50 s die Leiche eines Kameraden sieht oder dessen Todesschrei
+  hört, kennt den Schützen und eröffnet den Kampf. Ein Treffer in eine bestimmte Armzone schlägt dem Gegner in 1 von
+  20 Fällen die Waffe aus der Hand; sie bleibt aufhebbar liegen.
+- **Suche am Alarmort:** Holt ein Alarm einen Gegner von seinem Skriptweg, sucht er um den Alarmort. Vorher zog es ihn
+  dabei zu seinem Ausgangsposten zurück (etwa die Verstärkung in AFRICA1).
+- **Befehle bestätigen wie im Original:** Jeder Kamerad, der den Befehl annimmt, antwortet einzeln: der erste sofort, jeder
+  weitere 0,3 bis 0,5 s nach dem vorigen. Vorher antwortete nur einer nach der Ansage. Formationswechsel, Signale und
+  „Halten“/„Weiter“/„Befehl aufheben“ im Taktik-Modus bleiben ohne Antwort, ebenso Kameraden mit laufendem Taktik-Plan.
+- **Wegenetz der KI in der Normandie:** Auf NORMANDY (Leuchtturm) und NORMANDY_MP fehlte der KI seit 0.13.0 beim ersten Laden
+  minutenlang das fertige Wegenetz, danach war es teilweise fehlerhaft. Es ist jetzt wieder kurz nach dem Laden fertig, und
+  die KI findet alle Treppen. Andere Karten sind unverändert.
+- `--re1=0`, `--snd1=0` (Truppfunk, Bestätigungen, Moral) bzw. `--hit1=0` (Alarmort, Suche, Treffer, Tote) stellt den Stand
+  davor her. Neue Tests `test_re1`, `test_snd1` und `test_hit1`.
+
+**EN**
+- **Running to the alarm location as in the original (`HUMAN_MoveToAlarm`):** the alarm is released with the command, so a
+  new stimulus on the way triggers `OnAlarm` again. The script waits until arrival, then the enemy looks around.
+- **Investigating (`HUMAN_Investigate`):** the figure plays the original handling animation at the target and the script
+  waits until it ends. Previously it only looked around for four seconds (doctor in AFRICA3, archive guards in AFRICA5).
+- **Turning without a pause (`HUMAN_TurnAt`, `HUMAN_TurnAtNearestPlayer`):** the script continues at once as in the
+  original; the extra 0.4 s per call are gone.
+- **Squad radio calls as in the original:** squad mates now also report "enemy contact" (enemy within 20 m), "enemy lost",
+  "under fire", "I'm hit" and "that was close", each with the original lock times. They whisper under quiet orders.
+  "Enemy killed" is now locked for only 0.3 s (was 3 s), "in my line of fire" for 7 s (was 8 s).
+- **Enemy morale:** a kill raises morale by 10, being hit lowers it by 15, spotting a body or hearing a death cry lowers it
+  by 5 each. A near miss lowers it by 2 and the enemy calls out "What's going on?". Morale never exceeds the figure's base
+  value, not even when an alarm ends.
+- **Alarm location as in the original:** the stimulus that triggers the alarm (sight, noise, hit, body, death cry) sets the
+  alarm location. Further stimuli during the alarm no longer move it, and blocked alarm types do not set it.
+- **Hits and casualties as in the original:** anyone who sees a comrade's body or hears his death cry within the first 50 s
+  knows the shooter and opens the fight. A hit to a specific arm zone knocks the weapon out of the enemy's hand in 1 of 20
+  cases; it stays on the ground and can be picked up.
+- **Searching at the alarm location:** when an alarm pulls an enemy off his scripted route, he searches around the alarm
+  location. Previously he was drawn back to his starting post (such as the reinforcements in AFRICA1).
+- **Orders are acknowledged as in the original:** every squad mate who accepts the order answers individually: the first one
+  at once, each further one 0.3 to 0.5 s after the previous. Previously only one answered, after the announcement. Formation
+  changes, signals and "hold"/"continue"/"cancel order" in tactical mode get no answer, nor do mates with a running tactical
+  plan reply.
+- **AI walk mesh in Normandy:** on NORMANDY (lighthouse) and NORMANDY_MP the AI had no finished walk mesh for several minutes
+  on first load since 0.13.0, and the mesh was partly broken afterwards. It is now ready shortly after loading again and the
+  AI finds all stairs. Other maps are unchanged.
+- `--re1=0`, `--snd1=0` (squad radio, acknowledgements, morale) and `--hit1=0` (alarm location, search, hits, casualties)
+  restore the previous behaviour. New tests `test_re1`, `test_snd1` and `test_hit1`.
+
 ## 0.13.1 (23.12.2026)
 
 **DE**

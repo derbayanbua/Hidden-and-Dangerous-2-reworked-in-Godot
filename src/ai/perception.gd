@@ -167,7 +167,8 @@ func _update_sight(dt: float) -> void:
 	# Gefallene Kameraden entdecken (Original: Reaktion auf tote Kameraden)
 	for node in get_tree().get_nodes_in_group("corpses"):
 		var c := node as Soldier
-		if c == null or c.team != soldier.team or known_corpses.has(c):
+		# Originalregeln: Leichen beider Seiten (Moral −5, EnemyBrain._on_corpse)
+		if c == null or known_corpses.has(c) or (c.team != soldier.team and not (orig_formula and AIBrain.snd1_on())):
 			continue
 		var cp := c.global_position + Vector3.UP * 0.3
 		var to := cp - eye

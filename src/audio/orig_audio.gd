@@ -61,6 +61,7 @@ const MISC_LOCKPICK := 35
 ## Sprach-Ereignisse (TABLES\speech.set; Bedeutung aus speech.txt)
 const EV_ENEMY_SIGHTED := 92
 const EV_ENEMY_CONTACT := 94
+const EV_ENEMY_LOST := 96
 const EV_BODY := 98
 const EV_UNDER_FIRE := 100
 const EV_FRIENDLY_FIRE := 102

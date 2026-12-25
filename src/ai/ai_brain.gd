@@ -445,13 +445,27 @@ func _orig_aim_dir(dir: Vector3, w: Weapon) -> Vector3:
 	return _OrigAiAim.apply(dir, s)
 
 
+## DH2-SND1 (Truppfunk, Moral bei Abschuss/Beschuss) an; `--snd1=0` = Stand davor (nur Vergleichsläufe)
+static func snd1_on() -> bool:
+	return String(Game.cli.get("snd1", "1")) != "0"
+
+
+## Feindlicher Einschlag dicht an der Figur (Nachricht 0x40000011: Geräuschart 4, Lautstärke > 0,95, 0x5A56BA [B]).
+const NEAR_IMPACT := 3.0      ## m [E], wie Vorbeiflug am Hörer (Ballistics._whizz)
+
+
+func _is_near_impact(pos: Vector3, kind: StringName, source: Node) -> bool:
+	return kind == &"impact" and source is Soldier and (source as Soldier).team != soldier.team \
+		and distance_to(pos) < NEAR_IMPACT and snd1_on()
+
+
 ## B-036c: Schusslinienprüfung gegen eigene Leute. Original [B Daten]: Spielerereignis „FRIEND_IN_FIRE_LINE(_S)“
 ## (Namentabelle hd2.exe 0x83CDDC, Eintrag bei 0x83CF98) mit eigenen Sprachsätzen „Friendly In Line Of Fire“
 ## (speech.txt 91300177 …) – die Trupp-KI hält also das Feuer, wenn ein Kamerad in der Schusslinie steht, und meldet
 ## es. Geometrie (Abstand zur Linie, Prüfhöhen, Takt) im Original nicht dekodiert [E]: lebender Soldat derselben Seite
 ## mit Körperachse (0,3/0,9/1,5 m) < FIRE_LINE_R zur Linie Auge → Zielpunkt, zwischen 0,6 m und Zielabstand − 0,8 m.
 const FIRE_LINE_R := 0.55
-const EV_FRIEND_IN_FIRE_LINE := 112      ## Ereignisnummer analog EV_FRIENDLY_FIRE 102 (+10 Einträge) [P]
+const EV_FRIEND_IN_FIRE_LINE := 112      ## 0x5269B8 [B], Sperre 7 s
 var check_fire_line := false     ## SquadBrain schaltet ein (Ereignis „Plr event“ = Spielerseite)
 var fire_line_blocks := 0                ## Zähler (Test/Messung)
 var _fl_t := 0.0
@@ -485,7 +499,7 @@ func friend_in_fire_line(aim_p: Vector3) -> bool:
 			if (a + dir * t).distance_to(p) < FIRE_LINE_R:
 				_fl_blocked = true
 				fire_line_blocks += 1
-				OrigAudio.speak_event(soldier, EV_FRIEND_IN_FIRE_LINE, 8.0)
+				OrigAudio.speak_event(soldier, EV_FRIEND_IN_FIRE_LINE, 7.0 if snd1_on() else 8.0)
 				return true
 	return false
 

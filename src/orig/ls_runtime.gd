@@ -553,6 +553,13 @@ func call_api(vm: LsVM, fname: String, args: Array):
 			if bm:
 				var ap: Vector3 = bm.alarm_pos if bm.alarm_pos.is_finite() else bm.investigate_pos
 				if ap.is_finite() and ap != Vector3.ZERO:
+					# RE-2 [B] 0x41 → 0x5AF6E0 → 0x590760: Wegauftrag zu +0x140 mit Gangart +0x1B0, LookAround(4)
+					# (0x570A10) und Alarm-Kennzeichen +0x50 Bit 31 löschen (0x5907A5) sofort beim Befehl, ohne OnAlarmDone – ein
+					# neuer Reiz unterwegs löst also wieder OnAlarm aus; das Skript wartet auf die Ankunft (+0x1D8). Zeitlimit [E]
+					if EnemyBrain.re1_on():
+						bm.calm_down(false)
+						bm.script_move(ap)
+						return {"wait_until": _alarm_move_done.bind(bm), "timeout": 60.0}
 					bm.script_move(ap)
 					return {"wait_until": bm.script_move_done, "timeout": 60.0}
 			return null
@@ -584,6 +591,8 @@ func call_api(vm: LsVM, fname: String, args: Array):
 			var fi := _frame_arg(vm, args[0]) if args.size() > 0 else null
 			if bi and fi:
 				bi.script_move(fi.global_position)
+				if EnemyBrain.re1_on():
+					return {"wait_until": _investigate_activity.bind(vm, bi, fi.global_position), "timeout": 45.0}
 				var t_end := [-1.0]
 				return {"wait_until": _investigate_done.bind(bi, t_end), "timeout": 45.0}
 			return null
@@ -794,8 +803,7 @@ func call_api(vm: LsVM, fname: String, args: Array):
 			var b7 := _brain(vm)
 			var tf := _frame_arg(vm, args[0])
 			if b7 and tf:
-				b7.script_look_at = tf.global_position
-				return {"wait": 0.4}
+				return _turn_at(b7, tf.global_position)
 			return null
 		"HUMAN_TURNATNEARESTPLAYER":
 			var b8 := _brain(vm)
@@ -805,8 +813,8 @@ func call_api(vm: LsVM, fname: String, args: Array):
 					if best == null or p.global_position.distance_to(_pos(vm.me)) < best.global_position.distance_to(_pos(vm.me)):
 						best = p
 				if best:
-					b8.script_look_at = best.global_position
-				return {"wait": 0.4}
+					return _turn_at(b8, best.global_position)
+				return null if EnemyBrain.re1_on() else {"wait": 0.4}
 			return null
 		"HUMAN_SETMODE_WALK", "HUMAN_SETMODE_RUN", "HUMAN_SETMODE_SILENCE", "HUMAN_SETMODE_GUARD":
 			var s := _soldier(vm)
@@ -1812,7 +1820,47 @@ func _human_activity(vm, fname: String, args: Array):
 	return null
 
 
-## HUMAN_Investigate: nach Ankunft 4 s umsehen (Dauer = ANNAHME)
+## RE-1 [B]: HUMAN_TurnAt 0x422A44 / TurnAtNearestPlayer 0x422906 → 0x5AF660, Ende über 0x423354 = Skript läuft sofort weiter.
+## Dieselbe Drehung noch einmal (AFRICA3 af3a_31 „Label END: TurnAtNearestPlayer(); goto END“): erst im nächsten Takt
+## weiter, sonst verbraucht die Schleife jeden Takt das ganze Befehlsbudget [E].
+func _turn_at(b: EnemyBrain, at: Vector3):
+	var same := b.script_look_at == at
+	b.script_look_at = at
+	if not EnemyBrain.re1_on():
+		return {"wait": 0.4}
+	return {"wait": 0.001} if same else null
+
+
+## RE-2: Ankunft am Alarmort → Umsehen Stufe 4 [B] (0x59079C)
+func _alarm_move_done(b: EnemyBrain) -> bool:
+	if not is_instance_valid(b) or not b.soldier.alive:
+		return true
+	if not b.script_move_done():
+		return false
+	b.set_look_around(4)
+	return true
+
+
+## RE-3 [B] 0x42307D → 0x5AF530(0x15, Frame) → 0x58F970: Tätigkeit 21 (m_manipul1, ganzer Körper) am Frame, das Skript
+## wartet bis zu ihrem Ende. Vorher zum Frame gehen [P], stehen bleiben und hinsehen [E].
+func _investigate_activity(vm: LsVM, b: EnemyBrain, at: Vector3) -> bool:
+	if not is_instance_valid(b) or not b.soldier.alive:
+		return true
+	if not b.script_move_done():
+		return false
+	var s := b.soldier
+	b.stop_moving()
+	if Vector2(at.x - s.global_position.x, at.z - s.global_position.z).length() > 0.3:
+		b.script_look_at = at
+	if Vector2(s.velocity.x, s.velocity.z).length() > 0.3:
+		return false      # ausrollen: Bewegung bricht Tätigkeiten ab (BodyAnim)
+	if s.model and s.model.body:
+		vm.wait = s.model.body.start_activity(0x15, clampi(int(s.stance), 0, 2))
+	activity_log.append([String(s.name), "HUMAN_INVESTIGATE", 0x15, vm.wait])
+	return true
+
+
+## HUMAN_Investigate (Stand 0.13.0, --re1=0): nach Ankunft 4 s umsehen (Dauer = ANNAHME)
 func _investigate_done(b, t_end: Array) -> bool:
 	if not is_instance_valid(b) or not b.soldier.alive:
 		return true

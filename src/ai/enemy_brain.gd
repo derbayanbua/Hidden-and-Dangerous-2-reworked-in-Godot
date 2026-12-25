@@ -104,8 +104,17 @@ var _look_around_base := 0.0
 func set_look_around(n: int) -> void:
 	look_around = maxi(n, 0)
 	_look_around_t = 0.0
-	_look_around_base = soldier.look_yaw
+	_look_around_base = _script_yaw()
 	script_look_at = Vector3.INF
+
+
+## RE-1 [E]: TurnAt wartet nicht mehr; ein direkt folgendes LookAround bzw. SETAIMODE_* darf die noch laufende Drehung
+## nicht verwerfen → Blickrichtung zum TurnAt-Ziel statt der momentanen.
+func _script_yaw() -> float:
+	if not re1_on() or not script_look_at.is_finite():
+		return soldier.look_yaw
+	var to := script_look_at - soldier.global_position
+	return atan2(-to.x, -to.z)
 
 
 func script_move(pos: Vector3) -> void:
@@ -345,9 +354,9 @@ func leave_script_control() -> void:
 		return
 	script_control = false
 	look_around = 0
-	script_look_at = Vector3.INF
 	home_pos = soldier.global_position
-	home_yaw = soldier.look_yaw
+	home_yaw = _script_yaw()
+	script_look_at = Vector3.INF
 	if not _alarm_notified:
 		return
 	alert_level = 1.0
@@ -532,9 +541,18 @@ func orig_aim_enabled() -> bool:
 	return _orig_rules() and String(Game.cli.get("orig_aim", "1")) != "0"
 
 
+## RE7 [B] 0x590400/0x590760: Bezugspunkt eines vom Skriptweg geholten Gegners ist der Alarmort, nicht der Posten → Suchen/
+## Untersuchen ohne Postenleine. HUMAN_SetSniper bleibt an seinem Radius [E].
+var _way_search := false
+
+
+func _free_search() -> bool:
+	return _way_search and not sniper_enabled and (state == State.SEARCH or state == State.INVESTIGATE)
+
+
 func _in_leash(p: Vector3) -> bool:
 	var r := leash_radius()
-	return r == INF or Vector2(p.x - home_pos.x, p.z - home_pos.z).length() <= r
+	return r == INF or _free_search() or Vector2(p.x - home_pos.x, p.z - home_pos.z).length() <= r
 
 
 ## ai_orig2: Leinengebiet als Fußwegenetz-Knotenliste (Original-Liste +0x168/+0x158 [B Nutzung, P Inhalt]), je
@@ -562,7 +580,7 @@ func leash_nodes(net: LsCheckpoints) -> Array:
 func _leash_clamp(p: Vector3) -> Vector3:
 	var r := leash_radius()
 	var d := Vector2(p.x - home_pos.x, p.z - home_pos.z)
-	if r == INF or d.length() <= r:
+	if r == INF or d.length() <= r or _free_search():
 		return p
 	d = d.normalized() * r
 	return Vector3(home_pos.x + d.x, p.y, home_pos.z + d.y)
@@ -576,11 +594,29 @@ func calm_down(report := true) -> void:
 	set_state(_calm_state())
 
 
-## Alarmende an das Skript (Rückgabe der KI). ARC-6 [B] 0x547D80 → 0x5A64F0(100): Moral +100, gedeckelt (Deckel 100 [E]);
+## Moraländerung 0x5A64F0 [B]: auf Mensch +0xF8 addieren, Grenzen 0 … Grundmoral (+0x128, nach Schwierigkeitsgrad)
+func _add_morale(d: float) -> void:
+	if soldier.team == Soldier.TEAM_AXIS and _orig_rules() and snd1_on():
+		morale = clampf(morale + d, 0.0, morale_initial)
+
+
+## Beschuss ohne Treffer / Einschlag dicht daneben (0x40000010/11, 0x548426 [B]): Moral −2, dann Ruf 122 (nicht ergeben)
+func _on_under_fire(_shooter: Soldier) -> void:
+	if soldier.team != Soldier.TEAM_AXIS or not soldier.alive or suspended or _unregistered() \
+			or not (_orig_rules() and snd1_on()):
+		return
+	_add_morale(-2.0)
+	if not surrendered and not captured:
+		OrigAudio.speak_event(soldier, OrigAudio.EV_E_SUSPICIOUS, 5.0)
+
+
+## Alarmende an das Skript (Rückgabe der KI). ARC-6 [B] 0x547D80 → 0x5A64F0(100): Moral +100, gedeckelt auf die Grundmoral;
 ## nur Originalmissionen offline wie die übrige Moralregel.
 func _alarm_done() -> void:
 	_alarm_notified = false
-	if _orig_rules() and arc1_on():
+	if arc1_on() and snd1_on():
+		_add_morale(100.0)
+	elif _orig_rules() and arc1_on():
 		morale = maxf(morale, minf(morale + 100.0, 100.0))
 	_notify_script("ONALARMDONE")
 
@@ -619,6 +655,16 @@ static func noa_on() -> bool:
 	return String(Game.cli.get("noa", "1")) != "0"
 
 
+## DH2-RE1 (TurnAt, MoveToAlarm, Investigate) an; `--re1=0` = Stand 0.13.0 (nur Vergleichsläufe)
+static func re1_on() -> bool:
+	return String(Game.cli.get("re1", "1")) != "0"
+
+
+## DH2-HIT1/HIT2 (Alarmort nur bei neuem Alarm, Schütze aus Leiche/Todesschrei, Waffe fällt) und RE7 (_free_search) an; `--hit1=0` = Stand davor (nur Vergleichsläufe)
+static func hit1_on() -> bool:
+	return String(Game.cli.get("hit1", "1")) != "0"
+
+
 ## NO-3: wach, aber HUMAN_SETEVENTS(false) nie zurückgenommen (NORMANDY N24/N25 im Blutbad: Whenever player →
 ## Suspend(false) ohne SETEVENTS(true)) → keine Reize, kein OnAlarm, keine Übergabe an die KI (ARC-7).
 ## SETEVENTS(false) 0x58F5D0 setzt Gehirn+0x50 Bit 0x40000000; Suspend(false) 0x5AF570 meldet wieder an (0x5A7FA0), das Bit
@@ -642,7 +688,8 @@ func _script_tick(delta: float) -> void:
 	elif look_around > 0 and not has_move_target():
 		# HUMAN_LookAround(n): Umsehen um die aktuelle Blickrichtung (Weite nach n – ANNAHME, Stufen nicht belegt)
 		_look_around_t += delta
-		soldier.look_yaw = _look_around_base + sin(_look_around_t * 0.6) * minf(0.25 * look_around, 1.2)
+		var yaw := _look_around_base + sin(_look_around_t * 0.6) * minf(0.25 * look_around, 1.2)
+		soldier.look_yaw = rotate_toward(soldier.look_yaw, yaw, 4.0 * delta) if re1_on() else yaw
 	soldier.move_mode = script_move_mode
 	if wait_for_player and has_move_target():
 		var nearest := INF
@@ -674,6 +721,10 @@ func setup(s: Soldier) -> void:
 	perception.corpse_seen.connect(_on_corpse)
 	Events.alarm_raised.connect(_on_alarm)
 	s.damaged.connect(_on_damaged)
+	s.under_fire.connect(_on_under_fire)
+	perception.heard.connect(func(pos, kind, source):
+		if _is_near_impact(pos, kind, source):
+			_on_under_fire(source))
 	s.died.connect(func(_x): OrigAudio.set_combat(self, false))
 	Events.soldier_died.connect(_on_any_death)
 	state = State.PATROL if patrol_points.size() > 1 else State.GUARD
@@ -808,8 +859,12 @@ func set_state(s: int) -> void:
 	if s != State.GUARD and s != State.PATROL:
 		if _script_target.is_finite() and script_move_override() and String(Game.cli.get("skriptweg_warten", "0")) == "1":
 			_script_interrupted = true    # Alarm-Skriptweg: Skript wartet weiter (s. script_move_done)
+		if _script_target.is_finite() and _orig_rules() and hit1_on():
+			_way_search = true
 		_script_target = Vector3.INF    # B-036c: Skriptweg endet mit Kampf/Untersuchen/Suche
 		_script_route = []
+	else:
+		_way_search = false
 	_script_prio = false     # Alarm-Skriptweg: jeder Zustandswechsel beendet den Vorrang (_script_move_abort_combat setzt ihn danach)
 	_state_time = 0.0
 	_cover_pos = Vector3.INF
@@ -1294,7 +1349,7 @@ func _search_point() -> Vector3:
 				if rp.is_finite():
 					return rp
 	for k in 9:
-		var c := investigate_pos if k < 4 else (home_pos if k < 6 else soldier.global_position)
+		var c := investigate_pos if k < 4 or (k < 6 and _free_search()) else (home_pos if k < 6 else soldier.global_position)
 		var rad := 10.0 if k < 4 else (minf(leash_radius(), 15.0) if k < 6 else 6.0)
 		var p := reachable_point(_leash_clamp(c + Vector3(randf_range(-rad, rad), 0, randf_range(-rad, rad))))
 		if p.is_finite() and distance_to(p) > 2.5:
@@ -1326,17 +1381,25 @@ func _crouch_has_los(threat_eye: Vector3) -> bool:
 
 # --- Reaktionen --------------------------------------------------------------
 
+## HIT1/HIT2 [B]: alle Alarmsetzer (Sicht 0x5900E0, Geräusch 0x5902D0, Treffer 0x590400, 0x590170, 0x590250, 0x590380) setzen den
+## Alarmort (+0x140) nur zusammen mit dem Alarm-Kennzeichen, also bei neuem Alarm erlaubter Art
+func _alarm_pos_once() -> bool:
+	return _orig_rules() and hit1_on()
+
+
 ## Alarmreiz an das Originalskript: OnAlarm nur, wenn die Art per SetAlarmType erlaubt ist; _GetAlarmType
 ## liefert danach diese Art, HUMAN_MoveToAlarm läuft zum Ort des Reizes.
 func _script_alarm(type: int, pos: Vector3) -> void:
 	if surrendered or captured:
 		return
-	alarm_pos = pos
+	if not _alarm_pos_once():
+		alarm_pos = pos
 	if not script_alarm_enabled or not (events_enabled or _hit_alarm(type)) or (alarm_mask & type) == 0:
 		return
 	_script_alarm_t = SCRIPT_ALARM_HOLD
 	if _alarm_notified:
 		return
+	alarm_pos = pos
 	last_alarm_type = type
 	_alarm_notified = true
 	if Game.cli.has("debug_alarm"):
@@ -1438,7 +1501,8 @@ func _on_heard(pos: Vector3, kind: StringName, source: Node) -> void:
 			investigate_pos = pos
 			_script_alarm(at, pos)
 		else:
-			alarm_pos = pos
+			if not _alarm_pos_once():
+				alarm_pos = pos
 			# AF1-Verteidiger (0.10.3): OnAlarm hängt im Original nicht am KI-Modus – die Alarmsetzer des Gehirns
 			# (0x5902D0 Geräusch 2/4/8/16, 0x5900E0 Art 1; docs/status/b036b.md) melden jedem Akteur mit erlaubter Art.
 			# Vorher bekamen Defensive/Aggressive nur beim Kampfeintritt (Sicht) ein OnAlarm; AF1-Skripte setzen dort
@@ -1479,6 +1543,10 @@ func _script_deaf(type: int) -> bool:
 
 
 func _on_corpse(c: Soldier) -> void:
+	if not suspended and not _unregistered():
+		_add_morale(-5.0)       # 0x20000004 (0x5A5322 → 0x5483B1) [B]: jede Leiche einmal, gleich welcher Seite
+	if c.team != soldier.team:
+		return                  # Alarm nur bei eigener Seite (0x549575 [B])
 	if surrendered or captured:
 		return
 	if _script_deaf(AL_CORPSE):
@@ -1492,8 +1560,13 @@ func _on_corpse(c: Soldier) -> void:
 	if script_control:
 		_script_alarm(AL_CORPSE, c.global_position)
 		return
-	alarm_pos = c.global_position
+	if not (_alarm_notified and _alarm_pos_once()):
+		alarm_pos = c.global_position
 	if state == State.COMBAT:
+		return
+	var killer := _killer_of(c)
+	if killer != null and state in [State.GUARD, State.PATROL]:
+		_fight_killer(killer)
 		return
 	_corpse_to_check = c
 	investigate_pos = c.global_position
@@ -1501,9 +1574,52 @@ func _on_corpse(c: Soldier) -> void:
 	set_state(State.INVESTIGATE)
 
 
-func _on_damaged(_amount: float, _zone: StringName) -> void:
+## HIT1: Der Tote merkt sich seinen Schützen (Eintrag 0x10000016, 0x574B24, Wert 50000 [B]; als ms Lebensdauer [P]). Eine ruhige
+## Figur, die die Leiche sieht oder den Todesschrei hört, liest ihn aus (0x5AE270 aus 0x549360/0x54CBB0) [B]. Sonst null.
+func _killer_of(c: Soldier) -> Soldier:
+	if not (hit1_on() and _orig_rules()) or not is_instance_valid(c.last_attacker):
+		return null
+	var k := c.last_attacker as Soldier
+	if k == null or not k.alive or k.team == soldier.team \
+			or Time.get_ticks_msec() - int(c.get_meta("_death_ms", -100000)) > 50000:
+		return null
+	return k
+
+
+## HIT1 [B] 0x582890: neuer Kampfauftrag mit Zustand 4 (Anvisieren) auf den Schützen an seiner jetzigen Lage
+func _fight_killer(k: Soldier) -> void:
+	target = k
+	perception.last_known[k] = k.global_position
+	alert_level = 1.0
+	set_state(State.COMBAT)
+	orig_fsm = OrigCombatFsm.new(self)
+	orig_fsm.start(k)
+	orig_fsm._enter(OrigCombatFsm.S_AIM)
+
+
+## HIT1 [B] 0x57488A: Treffer in Zone 3 (Armgelenk m) schlägt einer Figur mit eigener KI (nicht Skriptführung) mit 1/20 die
+## Feuerwaffe aus der Hand; nicht im Fahrzeug/an der Stellung
+func _maybe_drop_weapon(zone: StringName) -> void:
+	if zone != &"arm" or not (hit1_on() and _orig_rules()) or soldier.team != Soldier.TEAM_AXIS or suspended or script_control \
+			or soldier.vehicle != null or is_instance_valid(soldier.mounted) \
+			or Time.get_ticks_msec() - int(soldier.get_meta("_rd_hit_ms", -100000)) > 100:
+		return
+	var hit: Array = soldier.get_meta("_rd_hit", [])
+	var w := soldier.current_weapon()
+	if hit.size() < 2 or String(hit[1]) != "m" or w == null \
+			or w.data.action in [WeaponData.Action.MELEE, WeaponData.Action.THROWN] or randi() % 20 != 0:
+		return
+	if FieldInventory.drop(soldier, "hands", FieldInventory.weapon_item(w, soldier.team)) == "" and is_armed():
+		_switch_to_any_loaded()
+
+
+func _on_damaged(_amount: float, zone: StringName) -> void:
 	if not soldier.alive:
 		return
+	if soldier.health > 0.0 and not surrendered and not captured:
+		_maybe_drop_weapon(zone)
+	if not suspended:
+		_add_morale(-15.0)      # 0x40000015 (0x54846C) [B]
 	var a := soldier.last_attacker as Soldier
 	if surrendered and not captured:
 		# Original: Beschuss eines Ergebenen (Ereignis 0x40000010/15) -> Flucht bzw. Gegenwehr [P 0x54B820]
@@ -1527,6 +1643,10 @@ func _on_damaged(_amount: float, _zone: StringName) -> void:
 			return
 		perception.awareness[a] = 1.0
 		perception.last_known[a] = a.global_position
+		if script_control and not zombie_mode and hit1_on() and _orig_rules():
+			if not suspended or stimuli_registered:
+				target = a
+			return      # HIT1: nur Alarmart 0x40, nicht zusätzlich als Sichtung (AL_SEE)
 		_on_detected(a)
 		# K11 (B-048, 0.10.1) [P]: Treffer → Alarm → Automat ab Zustand 0 neu (4/5), wenn er gerade heimkehrt/ruht/sucht
 		if orig_fsm != null and _orig_rules():
@@ -1552,7 +1672,8 @@ func _on_alarm(pos: Vector3, _by: Node) -> void:
 	_alarm_move(_leash_clamp(pos + Vector3(randf_range(-8, 8), 0, randf_range(-8, 8))))
 
 
-## K-3: alte Rufe 119/120/123 (ohne Original-Aufrufer) zuschalten: --enemy_calls=old
+## K-3: Rufe 119/120/123 zuschalten: --enemy_calls=old (Standard aus). Zeitpunkte [E]: im Original kein fest kodierter
+## Auslöser gefunden, „nie gesprochen“ ist aber nur [P] (SND-1e, GAP_MISSIONEN_KI §12.2)
 static func old_enemy_calls() -> bool:
 	return String(Game.cli.get("enemy_calls", "")) == "old"
 
@@ -1570,14 +1691,26 @@ func _shout(pos: Vector3) -> void:
 ## Gegner hat sein Ziel getötet: Ruf „I Got Him / He's Dead“ (speech.set Ereignis 118)
 func _on_any_death(s: Node, attacker: Node) -> void:
 	if attacker == soldier and s != soldier and soldier.alive:
+		if s is Soldier and (s as Soldier).team != soldier.team:
+			_add_morale(10.0)       # 0x54832B [B], vor dem Ruf
 		OrigAudio.speak_event(soldier, OrigAudio.EV_E_KILLED, 8.0)    # Sperre 8 s (0x5482F0 [B])
-	# Todesschrei eines Kameraden in Hörweite (Alarmart 128); die Moral bleibt unverändert (Original, re_notes_ai §1)
+	# Todesschrei 115 (Geräuschart 9, 0x4365C5) eines Toten jeder Seite gehört: 0x20000012 (0x5A56E2 → 0x5483B1) [B];
+	# Hörweite wie bei AL_DEATHCRY [P]
+	if s is Soldier and s != soldier and soldier.alive and s.has_meta("_death_cry") and not suspended and not _unregistered() \
+			and distance_to((s as Soldier).global_position) < perception.hear_range * 0.5:
+		_add_morale(-5.0)
+	# Todesschrei eines Kameraden in Hörweite (Alarmart 128)
 	if s is Soldier and s != soldier and soldier.alive and (s as Soldier).team == soldier.team:
 		var d := distance_to((s as Soldier).global_position)
 		if d < perception.hear_range * 0.5 and not surrendered and not captured:
 			_stimulus = AL_DEATHCRY
 			if script_control:
 				_script_alarm(AL_DEATHCRY, (s as Soldier).global_position)
+			elif s.has_meta("_death_cry") and not suspended and not _unregistered() and not _script_deaf(AL_DEATHCRY) \
+					and state in [State.GUARD, State.PATROL]:
+				var killer := _killer_of(s as Soldier)
+				if killer != null:
+					_fight_killer(killer)
 
 
 func _alarm_if_still_fighting() -> void:
@@ -1599,7 +1732,8 @@ func _raise_alarm(_reason: String) -> void:
 func local_alarm(pos: Vector3) -> void:
 	if not soldier.alive or surrendered or captured:
 		return
-	alarm_pos = pos
+	if not (_alarm_notified and _alarm_pos_once()):
+		alarm_pos = pos
 	alert_level = 1.0
 	if script_control:
 		_script_alarm(AL_SHOT, pos)    # wie bisher beim Skript-Alarm (Art 2) [E]
@@ -1671,8 +1805,8 @@ func _check_surrender() -> void:
 		return
 	if _surrender_delay >= 0.0:
 		return
-	# Original (re_notes_ai §1, Nachtrag 23.10.2026): die Moral ändert sich im Einsatz nicht (einzige Schreibzugriffe
-	# auf Mensch +0xF8: Laden/Schwierigkeit 0x59EA90/0x59EDC0 und +100 über 0x5A64F0 aus 0x547D80) [B]. Panik daher nur
+	# Original: Moral ändert sich nur über 0x5A64F0 (Alarmende +100, Abschuss +10, Beschuss −2, Treffer −15, Leiche gesehen
+	# bzw. Todesschrei gehört −5, s. _add_morale) [B]. Panik nur
 	# bei Moral < 20 ohne Flag 1 oder ohne Waffe (0x548610/0x54B730); in Panik mit gesehenem Feind: bewaffnet + Flag 2
 	# -> kämpfen, sonst nächster Feind < 15 m -> ergeben, sonst Flucht (_combat) [B 0x54B8F0]. Die früheren Annahmen
 	# (Anvisieren −70, Verwundung, Kameradentod) sind entfernt.

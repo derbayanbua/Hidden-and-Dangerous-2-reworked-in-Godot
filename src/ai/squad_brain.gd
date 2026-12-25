@@ -63,6 +63,11 @@ func setup(s: Soldier) -> void:
 	hold_pos = s.global_position
 	perception.target_detected.connect(_on_detected)
 	s.damaged.connect(func(_a, _z): _under_fire = 4.0)
+	# 108 kommt im Original über die Nachrichtenschlange (0x40000015), also nach dem Schmerzlaut 117 (0x5A266E); solange
+	# der Sprecher daran spricht, bleibt 108 stumm [B]
+	s.damaged.connect(func(_a, _z): _radio(OrigAudio.EV_HIT, 2.0), CONNECT_DEFERRED)
+	s.under_fire.connect(_on_under_fire)
+	perception.heard.connect(_on_heard)
 	Events.soldier_died.connect(_on_any_death)
 
 
@@ -198,6 +203,7 @@ func _physics_process(delta: float) -> void:
 	_under_fire = maxf(_under_fire - delta, 0.0)
 	_report_cooldown = maxf(_report_cooldown - delta, 0.0)
 	perception.forget_dead()
+	_check_lost()
 	var leader := squad.leader() if squad else null
 	_track_leader_fire(leader, delta)
 
@@ -747,13 +753,58 @@ func _reload_if_needed() -> void:
 		soldier.reload()
 
 
+## DH2-SND1 Truppfunk: Ereignis mit Sperre; leise Befehle nehmen die geflüsterte Fassung (+1, 0x5383D0 [B]).
+func _radio(ev: int, lock: float) -> void:
+	if snd1_on() and soldier.alive and not soldier.is_player_controlled:
+		OrigAudio.speak_event(soldier, ev + int(is_quiet()), lock)
+
+
+## 100 „Unter Beschuss“: Geschoss ohne Treffer durch die Figur, nur mit weiteren Lebenden im Trupp (0x52E7B7 [B])
+func _on_under_fire(_shooter: Soldier) -> void:
+	if squad and squad.alive_members().size() > 1:
+		_radio(OrigAudio.EV_UNDER_FIRE, 5.0)
+
+
+## 110 „Das war knapp“: feindlicher Einschlag dicht daneben (0x52E76A [B])
+func _on_heard(pos: Vector3, kind: StringName, source: Node) -> void:
+	if _is_near_impact(pos, kind, source):
+		_radio(OrigAudio.EV_CLOSE_CALL, 5.0)
+
+
+const CONTACT_CLOSE := 20.0      ## 0x52E679: Abstand² < 400 → 94 statt 92 [B]
+const LOST_AWARENESS := 0.5      ## Feind gilt als verloren (≈ 6 s ungesehen) [E]
+var _contacts := {}              ## Soldier -> true: erkannte, noch nicht verlorene Feinde
+
+
+func _knows(t: Soldier) -> bool:
+	return float(perception.awareness.get(t, 0.0)) > LOST_AWARENESS
+
+
+## 96 „Feind verloren“: nur wenn auch kein anderes Truppmitglied den Feind noch kennt (0x52E6F0 [B])
+func _check_lost() -> void:
+	for t in _contacts.keys():
+		if is_instance_valid(t) and t.alive and _knows(t):
+			continue
+		_contacts.erase(t)
+		if not is_instance_valid(t) or not t.alive or squad == null:
+			continue
+		if not squad.alive_members().any(func(m: Soldier) -> bool:
+				var b := squad.brain_of(m)
+				return b != null and b != self and b._knows(t)):
+			_radio(OrigAudio.EV_ENEMY_LOST, 2.0)
+
+
 func _on_detected(t: Soldier) -> void:
+	_contacts[t] = true
 	if _report_cooldown > 0.0 or soldier.is_player_controlled:
 		return
 	_report_cooldown = 8.0
 	var dir := t.global_position - soldier.global_position
 	var bearing := int(round(fposmod(rad_to_deg(atan2(dir.x, -dir.z)), 360.0) / 10.0)) * 10
 	Events.say("%s: Feind gesichtet, %d°, %d m!" % [soldier.soldier_name, bearing, int(dir.length())], 3.0)
+	if dir.length() < CONTACT_CLOSE and snd1_on():
+		_radio(OrigAudio.EV_ENEMY_CONTACT, 2.0)
+		return
 	# Originalaufnahme „Enemy Sighted / There They Are“ (speech.set English #Teamplatz, Ereignis 92)
 	OrigAudio.speak_event(soldier, OrigAudio.EV_ENEMY_SIGHTED, 3.0)
 
@@ -762,7 +813,10 @@ func _on_detected(t: Soldier) -> void:
 func _on_any_death(s: Node, attacker: Node) -> void:
 	if attacker == soldier and s != soldier and soldier.alive and not soldier.is_player_controlled \
 			and s is Soldier and (s as Soldier).team != soldier.team:
-		OrigAudio.speak_event(soldier, OrigAudio.EV_ENEMY_KILLED, 3.0)
+		if snd1_on():
+			_radio(OrigAudio.EV_ENEMY_KILLED, 0.3)      # 0x5274F5 [B]
+		else:
+			OrigAudio.speak_event(soldier, OrigAudio.EV_ENEMY_KILLED, 3.0)
 
 
 func order_name() -> String:

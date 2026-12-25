@@ -70,6 +70,8 @@ func _run() -> void:
 		zombie._on_detected(c)
 		await seconds(1.5)
 		check(zombie.state == EnemyBrain.State.COMBAT, "Zombie bei Sicht im Kampf", zombie.state_name())
-		check(zombie.orig_fsm != null, "Zombie läuft über den Kampfautomaten (nicht nur Skript)")
+		# seit 0.13: Feind in Sicht → Gefecht OrigFight, sonst Suchautomat OrigCombatFsm (EnemyBrain._orig_fsm_tick)
+		check(zombie.orig_fight != null or zombie.orig_fsm != null, "Zombie läuft über den Kampfautomaten (nicht nur Skript)",
+			"Gefecht %s, Suche %s" % [zombie.orig_fight != null, zombie.orig_fsm != null])
 		check(zombie.leash_radius() <= 25.0, "Zombie-Leine ≤ 25 m", "%.1f" % zombie.leash_radius())
 	_finish()

@@ -26,15 +26,31 @@ func _wait_chat(text: String, limit: float) -> bool:
 	return false
 
 
-## Figur h m über den Boden unter ihr setzen und Landung abwarten
+## Ebener Spawnplatz unter freiem Himmel (5 der 34 Spawns liegen unter Dach/Überhang: Sturz endete dort nach 4,9 m)
+func _open_spot(me: Soldier) -> Vector3:
+	var space := me.get_world_3d().direct_space_state
+	for sp in Game.current_mission().mp_spawns():
+		var at: Vector3 = sp.pos
+		if at.distance_to(Net._soldiers[1].global_position) < 3.0:
+			continue
+		var lo := INF
+		var hi := -INF
+		for i in 9:
+			var p := at + (Vector3.ZERO if i == 0 else Vector3(0.4, 0, 0).rotated(Vector3.UP, i * TAU / 8.0))
+			var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(p + Vector3.UP * 20.0, p + Vector3.DOWN * 5.0, 1))
+			var y: float = hit.position.y if not hit.is_empty() else INF
+			lo = minf(lo, y)
+			hi = maxf(hi, y)
+		if hi - lo < 0.1 and absf(hi - at.y) < 1.0:
+			return Vector3(at.x, hi, at.z)
+	check(false, "Ebener, freier Platz für den Sturz gefunden")
+	return me.global_position
+
+
+## Figur h m über einen ebenen, freien Platz setzen und Landung abwarten
 func _drop(me: Soldier, h: float) -> void:
-	var at := me.global_position
-	var q := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 3.0, at + Vector3.DOWN * 30.0, 1, me.exclude_rids())
-	var hit := me.get_world_3d().direct_space_state.intersect_ray(q)
-	if not hit.is_empty():
-		at = hit.position
+	me.global_position = _open_spot(me) + Vector3.UP * h
 	me.last_fall = {}
-	me.global_position = at + Vector3.UP * h
 	me.velocity = Vector3.ZERO
 	var t0 := Time.get_ticks_msec()
 	while Time.get_ticks_msec() - t0 < 8000 and me.last_fall.is_empty() and me.alive:

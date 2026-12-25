@@ -330,7 +330,9 @@ func _bake_tiles(nm: NavigationMesh) -> void:
 	kill_floor_y = box.position.y - KILL_FLOOR_DEPTH if String(Game.cli.get("kill_floor", "1")) != "0" else -INF   # --kill_floor=0 = Stand vor T2c
 	# Navigationskarte gehört zur Welt des Hauptfensters und bleibt über Kartenwechsel bestehen → immer setzen
 	NavigationServer3D.map_set_cell_size(nav_region.get_navigation_map(), nm.cell_size)
-	var tiled := (box.size.x / nm.cell_size) * (box.size.z / nm.cell_size) > NAV_MAX_COLUMNS or Game.cli.has("nav_tiles")
+	var layers := nm.sample_partition_type == NavigationMesh.SAMPLE_PARTITION_LAYERS
+	var tiled := (box.size.x / nm.cell_size) * (box.size.z / nm.cell_size) > (NAV_MAX_COLUMNS_LAYERS if layers else NAV_MAX_COLUMNS) \
+			or Game.cli.has("nav_tiles")
 	# B-040: Ergebnis aus dem Navmesh-Cache (Schlüssel inkl. Kachelplan = gewählte Kacheln um die Fokuspunkte)
 	_nav_cache_key = ""
 	_nav_cache_bridges = null
@@ -420,6 +422,9 @@ func _restore_bridges(list: Array) -> void:
 
 
 const NAV_MAX_COLUMNS := 24000000.0
+## Layer-Partition am Stück: NORMANDY (19,1 Mio.) bekam Eckpunkte mit unbekannter Höhe (bis 13 km) → _bridge_islands > 7 min.
+## ARCTIC2 (0,2 Mio.) ist am Stück fehlerfrei.
+const NAV_MAX_COLUMNS_LAYERS := 2000000.0
 
 
 func _nav_whole_done(nm: NavigationMesh, src: NavigationMeshSourceGeometryData3D) -> void:

@@ -204,6 +204,20 @@ func _whizz(p: Projectile, next: Vector3) -> void:
 		OrigAudio.play_group(OrigAudio.CAT_HIT, OrigAudio.HIT_WHIZZ, closest)
 
 
+## Beschuss ohne Treffer (0x44BE5E → 0x5A5960 [B]): Geschoss durch den Körperraum einer feindlichen Figur, aber durch keine
+## Trefferzone. Körperraum = Bewegungskapsel [E].
+func _near_pass(p: Projectile, space: PhysicsDirectSpaceState3D, to: Vector3, victim: Node) -> void:
+	var ex: Array[RID] = p.exclude.duplicate()
+	for i in 4:
+		var r := space.intersect_ray(PhysicsRayQueryParameters3D.create(p.pos, to, 1 << 1, ex))
+		if r.is_empty():
+			return
+		ex.append(r.rid)
+		var s := r.collider as Soldier
+		if s and s != victim and s.alive and s.team != (p.shooter as Soldier).team:
+			s.under_fire.emit(p.shooter)
+
+
 ## Helmtreffer: obere Hälfte der Kopfzone (Original: eigener Strahltest gegen das Helmmodell, 0x455670 – Form im
 ## Nachbau angenähert [P])
 static func _helmet_part(hb: Hitbox, pos: Vector3) -> bool:
@@ -370,6 +384,9 @@ func _step(p: Projectile, delta: float) -> bool:
 	if p.rewind_ms > 0 and not p.pass_actors:
 		hit = _lagcomp_hit(p, space, next, hit)
 	_whizz(p, next)
+	if not Net.is_online and not p.pass_actors and p.shooter is Soldier and AIBrain.snd1_on():
+		_near_pass(p, space, next if hit.is_empty() else hit.position,
+			(hit.collider as Hitbox).soldier if not hit.is_empty() and hit.collider is Hitbox else null)
 	if hit.is_empty():
 		p.travelled += p.pos.distance_to(next)
 		p.pos = next

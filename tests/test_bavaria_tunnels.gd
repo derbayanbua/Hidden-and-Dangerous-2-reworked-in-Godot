@@ -254,6 +254,9 @@ func _fall_probe() -> void:
 				var s := Soldier.new()
 				s.name = "Fallprobe"
 				m.actors_root.add_child(s)
+				for b in batch:   # 0,45 m Raster < Kapsel-Ø 0,6 m: Proben stecken sonst ineinander und drücken sich durch die Rampe
+					s.add_collision_exception_with(b[0])
+					(b[0] as Soldier).add_collision_exception_with(s)
 				s.global_position = pts[i + k][1]
 				s.stance_request = stance
 				s.look_yaw = randf() * TAU

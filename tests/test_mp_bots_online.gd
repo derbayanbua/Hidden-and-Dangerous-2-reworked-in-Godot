@@ -80,12 +80,33 @@ func _aim_at(me: Soldier, target: Vector3) -> void:
 
 
 ## Zum nächsten gegnerischen Bot laufen. Ein reglos stehender Spieler bekam nur Kontakt, wenn ein Bot auf seinem Platz
-## einstieg – besetzte Spawnpunkte vergibt der Server nicht mehr.
+## einstieg – besetzte Spawnpunkte vergibt der Server nicht mehr. Türen stehen nicht im Navigationsnetz: Wer nicht
+## vorankommt, öffnet sie (sonst stand der Spieler minutenlang davor, DH2-T013c).
+var _still_pos := Vector3.INF
+var _still_ms := 0
+var _back_until := 0
+
+
 func _walk_to_bot(me: Soldier) -> void:
 	var foes := _bots().filter(func(b): return b.team != me.team)
 	if foes.is_empty():
 		return
 	var pos := me.global_position
+	var now := Time.get_ticks_msec()
+	if now < _back_until:
+		Input.action_press("move_back")       # Türflügel Platz machen
+		return
+	if _still_pos.distance_to(pos) > 0.5:
+		_still_pos = pos
+		_still_ms = now
+	elif now - _still_ms > 1500:
+		_still_ms = now
+		var it = Game.current_mission().controller.interact_target
+		if it is OrigInteractive.OrigDoor and not it.is_open:
+			press_action("interact")
+			_back_until = now + 500
+			return
+		press_action("stance_stand")          # springen/klettern
 	foes.sort_custom(func(a, b): return pos.distance_squared_to(a.global_position) < pos.distance_squared_to(b.global_position))
 	for p in NavigationServer3D.map_get_path(me.get_world_3d().navigation_map, pos, foes[0].global_position, true):
 		if Vector2(p.x - pos.x, p.z - pos.z).length() > 0.5:
@@ -95,7 +116,7 @@ func _walk_to_bot(me: Soldier) -> void:
 
 
 func _release_keys() -> void:
-	for a in ["move_forward", "aim", "fire"]:
+	for a in ["move_forward", "move_back", "aim", "fire"]:
 		Input.action_release(a)
 
 
@@ -114,10 +135,13 @@ func _run() -> void:
 		"port %d" % DPORT, "warmup 0", "pointlimit 0", "roundlimit 0", "timelimit 0", "respawntime 3", "spawnprotection 5",
 		"bots 3", "server"])) + "\n")
 	f.close()
+	# Vergleichsschalter auch an den Server: nur dort laufen die KI-Soldaten
+	var switches := Array(OS.get_cmdline_user_args()).filter(func(a: String) -> bool:
+		return a.get_slice("=", 0) in ["--hit1", "--snd1", "--re1"])
 	# Server ohne --autoplay: SPIELER-SETUP aktiv wie auf dem echten Demo-Server
 	var r := OS.execute_with_pipe(OS.get_executable_path(), ["--headless", "--log-file",
 		ProjectSettings.globalize_path("res://test_output/mp_bots_online_server.log")] + _project_args()
-		+ ["--", "--dedicated=" + cfg, "--bot_trace=1"], false)
+		+ ["--", "--dedicated=" + cfg, "--bot_trace=1"] + switches, false)
 	_stdio = r.get("stdio")
 	_stderr = r.get("stderr")
 	_pid = int(r.get("pid", 0))

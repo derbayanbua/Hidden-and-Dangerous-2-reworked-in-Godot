@@ -812,7 +812,8 @@ func new_diary_entries() -> Array:
 	return _diary_pending.duplicate()
 
 
-## Original-Skriptwerte (SaveGameValue/_LoadGameValue) über Missionsteile hinweg.
+## Original-Skriptwerte (SaveGameValue/_LoadGameValue) über Missionsteile hinweg. Bewusst nie zurückgesetzt: Das Original
+## hält sie im globalen Feld 0x868A2C[256] ohne auffindbares Rücksetzen [P] (V7-1, GAP_MISSIONEN_KI §12.2).
 func orig_game_values() -> Dictionary:
 	var out := {}
 	var d: Dictionary = campaign.get("game_values", {})

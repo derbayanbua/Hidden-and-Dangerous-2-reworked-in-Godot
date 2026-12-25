@@ -12,6 +12,8 @@ extends CharacterBody3D
 
 signal died(soldier: Soldier)
 signal damaged(amount: float, zone: StringName)
+## Feindliches Geschoss fliegt durch den Körperraum, ohne eine Trefferzone zu treffen (Nachricht 0x40000010)
+signal under_fire(shooter: Soldier)
 signal weapon_changed(weapon: Weapon)
 signal stance_changed(stance: int)
 signal shot_fired(weapon: Weapon)
@@ -2008,12 +2010,14 @@ func die(attacker: Node = null, direction := Vector3.ZERO) -> void:
 	elif String(get_meta("death_kind", "")) == "throat":
 		OrigAudio.speak_event(self, OrigAudio.EV_DYING)
 	elif not head_kill:
+		set_meta("_death_cry", true)         # hörbar für die Gegner-Moral (EnemyBrain._on_any_death)
 		OrigAudio.speak_event(self, OrigAudio.EV_DEATH)
 	var me: WeakRef = weakref(self)      # 0.12.2: Leiche kann vorher frei sein (Respawn/Kartenwechsel) / may be freed first
 	get_tree().create_timer(0.7, false).timeout.connect(func():
 		var o = me.get_ref()
 		if o != null and is_instance_valid(o) and o.is_inside_tree() and not hidden:
 			OrigAudio.play_group(OrigAudio.CAT_STEP, OrigAudio.STEP_BODYFALL, o.global_position))
+	set_meta("_death_ms", Time.get_ticks_msec())     # HIT1: wie lange die Leiche ihren Schützen verrät (EnemyBrain._killer_of)
 	died.emit(self)
 	Events.soldier_died.emit(self, attacker)
 

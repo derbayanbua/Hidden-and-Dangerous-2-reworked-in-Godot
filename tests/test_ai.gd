@@ -257,7 +257,7 @@ func _run_arc1(rt: LsRuntime, c: Soldier) -> void:
 	eb._alarm_notified = true
 	eb.state = EnemyBrain.State.COMBAT
 	eb.set_state(EnemyBrain.State.GUARD)
-	check(not eb._alarm_notified and is_equal_approx(eb.morale, 100.0), "ARC-6: Alarmende hebt die Moral um 100 (gedeckelt)",
+	check(not eb._alarm_notified and is_equal_approx(eb.morale, eb.morale_initial), "ARC-6: Alarmende hebt die Moral um 100 (Deckel Grundmoral)",
 		"%.0f" % eb.morale)
 	eb.morale = 19.0
 	eb._alarm_notified = true

@@ -104,6 +104,9 @@ func _run() -> void:
 		if m.runtime.in_cutscene:
 			m.runtime.end_cutscene()
 	isolate_enemies([])
+	for a in m.find_children("*", "Node3D", true, false):
+		if a is OrigAirAttack:
+			a.set_physics_process(false)      # AFRICA1-Macchi greift den Trupp an (5 LP je Treffer) und verfälscht die KI-Prüfungen
 	_hale = m.squad.leader()
 	_hale.max_health = 99999.0
 	_hale.health = 99999.0
@@ -516,10 +519,16 @@ func _test_static(e: Dictionary) -> void:
 	var h0 := _hale.health
 	_hale.global_position = target_pos - Vector3.UP * 1.2
 	_hale.stance_request = 0
-	t0 = Time.get_ticks_msec()
-	while Time.get_ticks_msec() - t0 < 12000 and _hale.health >= h0:
-		_hale.global_position = target_pos - Vector3.UP * 1.2
-		await get_tree().physics_frame
+	var aw := ai.current_weapon()
+	for burst in (3 if rocket else 1):      # Kanone wie beim Spieler: 1 Schuss je Magazin, Streuung → bis zu drei Versuche
+		if rocket and aw:
+			aw.in_mag = aw.data.magazine_size
+		t0 = Time.get_ticks_msec()
+		while Time.get_ticks_msec() - t0 < 12000 and _hale.health >= h0:
+			_hale.global_position = target_pos - Vector3.UP * 1.2
+			await get_tree().physics_frame
+		if _hale.health < h0:
+			break
 	check(ai_shots[0] > 0, "%s: KI feuert auf gesehenen Gegner" % nm, "Schüsse %d" % ai_shots[0])
 	check(_hale.health < h0, "%s: KI trifft gesehenen Gegner" % nm, "Gesundheit %.0f → %.0f" % [h0, _hale.health])
 	res += " | KI-Gegner %d Schüsse %s" % [ai_shots[0], "Treffer" if _hale.health < h0 else "kein Treffer"]

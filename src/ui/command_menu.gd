@@ -569,6 +569,10 @@ func execute(code: int, quiet: bool) -> void:
 				free.append(s)
 		rec = free
 	last_command = code
+	# Wer bestätigt (0x455D40 [B]): jeder Empfänger; nicht bei Formation 21…25, Signalen/Halten/Weiter/Aufheben 27…31
+	var ack: Array = rec.duplicate() if code <= 18 or code == 26 else []
+	if code == 32:
+		ack = Array(rec).filter(func(s): return sq.has_plan(s))
 	var ok := not rec.is_empty()
 	var responder: Soldier = rec[0] if not rec.is_empty() else null
 	match code:
@@ -691,12 +695,37 @@ func execute(code: int, quiet: bool) -> void:
 	var said := speak(lead, ev, text(_label_of(code)))
 	last_order_voice = int(last_speech[1]) if last_speech.size() == 2 and last_speech[0] == lead else -1
 	Events.emit_noise(lead.global_position, WHISPER_RADIUS if quiet else SHOUT_RADIUS, lead, lead.team, &"voice")
-	if responder:
+	if ok and AIBrain.snd1_on():
+		if code == 19 or code == 20 or code >= 100:
+			ack = [responder]
+		for s in ack:
+			if not sq.has_plan(s):       # 0x538390: nur mit leerer Liste +0x250 (= Taktik-Plan, 0x52F130) [B]
+				_acknowledge(s)
+	elif responder:
 		var reply: int = (EV_ACK if ok else EV_NEGATIVE) + (1 if quiet else 0)
 		var delay: float = 0.6 + (said if said > 0.0 else 0.8)
 		get_tree().create_timer(delay, false).timeout.connect(func():
 			if is_instance_valid(responder) and responder.alive:
 				speak(responder, reply, "Verstanden." if ok else "Negativ."))
+
+
+## Bestätigungen (Original-Warteschlange 0x89AC24, 0x455AF0/0x45672D [B]): jeder Soldat steht einmal an, der erste spricht
+## sofort, jeder weitere 300 + rand·200 ms nach dem vorigen; geflüstert bei leisem Befehl (0x5383D0).
+var _acks: Array = []
+
+
+func _acknowledge(s: Soldier) -> void:
+	if s in _acks:
+		return
+	_acks.append(s)
+	if _acks.size() > 1:
+		return
+	while not _acks.is_empty():
+		var a = _acks[0]
+		if is_instance_valid(a) and a.alive:
+			speak(a, EV_ACK + int(_squad().brain_of(a).is_quiet()), "Verstanden.")
+		await get_tree().create_timer(randf_range(0.3, 0.5), false).timeout
+		_acks.pop_front()
 
 
 func _label_of(code: int) -> int:
