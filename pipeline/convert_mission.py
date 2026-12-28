@@ -79,10 +79,14 @@ def crot_wxyz(q):
 # --- Texturen ----------------------------------------------------------------
 
 def read_tex(name):
-    """Textur aus Maps.dta (MAPS\\) oder Maps_C.dta (MAPS_C\\)."""
+    """Textur aus Maps.dta (MAPS\\) oder dem Sprach-Archiv der Ausgabe: Maps_C.dta (MAPS_C\\) bzw. Maps_U.dta (MAPS_U\\)."""
     d = read_file("maps/" + name, ["Maps.dta"])
-    if d is None:
-        d = read_file("maps_c/" + name, ["Maps_C.dta"])
+    for loc in ("c", "u"):
+        if d is not None:
+            break
+        arc = "Maps_%s.dta" % loc
+        have = [arc] if os.path.exists(os.path.join(ORIG, arc)) else []   # je nach Ausgabe fehlt eines der beiden
+        d = read_file("maps_%s/%s" % (loc, name), have)
     return d
 
 class Textures:
