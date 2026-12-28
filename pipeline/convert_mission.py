@@ -85,7 +85,7 @@ def read_tex(name):
         if d is not None:
             break
         arc = "Maps_%s.dta" % loc
-        have = [arc] if os.path.exists(os.path.join(ORIG, arc)) else []   # je nach Ausgabe fehlt eines der beiden
+        have = [arc] if os.path.exists(dta_extract.resolve_ci(os.path.join(ORIG, arc))) else []   # je nach Ausgabe fehlt eines der beiden
         d = read_file("maps_%s/%s" % (loc, name), have)
     return d
 
