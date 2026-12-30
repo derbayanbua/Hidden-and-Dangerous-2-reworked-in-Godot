@@ -89,6 +89,16 @@ def read_tex(name):
         d = read_file("maps_%s/%s" % (loc, name), have)
     return d
 
+def tex_stem(name):
+    """Cache-Name ohne Endung. Einige Texturen gibt es als .bmp und als .tga mit verschiedenem Bild
+    (00.BMP = Ziegelwand, 00.tga = Lichtschein). Beide landeten in <name>.png und überschrieben sich;
+    die .bmp bekommt in diesem Fall einen eigenen Namen, <name>.png bleibt bei der .tga (HUD)."""
+    stem, ext = os.path.splitext(name)
+    if ext.lower() == ".bmp" and read_tex(stem + ".tga") is not None:
+        return stem.lower() + "__bmp"
+    return stem.lower()
+
+
 class Textures:
     def __init__(self, out_dir):
         self.out = out_dir
@@ -133,7 +143,7 @@ class Textures:
             has_alpha = True
         else:
             img = img.convert("RGB")
-        name = os.path.splitext(diffuse)[0].lower()
+        name = tex_stem(diffuse)
         if alpha:
             name += "__" + os.path.splitext(alpha)[0].lower()
         if colorkey:
