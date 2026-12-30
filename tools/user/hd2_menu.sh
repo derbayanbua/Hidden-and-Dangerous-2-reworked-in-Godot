@@ -467,7 +467,7 @@ General_Steps() {
   printf '%s\t%s\t%s\n' dabing "$(L "Gesichtsdaten der Sprache" "Lip-sync face data")" fmt_dabing.py
   printf '%s\t%s\t%s\t%s\n' characters_morph "$(L "Alle Figuren mit Gesichtsanimation" "All characters with facial animation")" export_characters.py --all
   printf '%s\t%s\t%s\t%s\t%s\n' blood "$(L "Bluttexturen" "Blood textures")" fmt_blood.py "$o" "$c"
-  printf '%s\t%s\t%s\n' particles "$(L "Partikeleffekte" "Particle effects")" fmt_particles.py
+  printf '%s\t%s\t%s\n' particles2 "$(L "Partikeleffekte" "Particle effects")" fmt_particles.py
   printf '%s\t%s\t%s\n' heads "$(L "Helme und Mützen" "Helmets and caps")" export_head_items.py
   printf '%s\t%s\t%s\n' faces "$(L "Gesichter der Skriptfiguren" "Faces of scripted characters")" fmt_faces.py
   printf '%s\t%s\t%s\n' humanzones "$(L "Trefferzonen" "Hit zones")" fmt_humanzones.py
