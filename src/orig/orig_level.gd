@@ -972,12 +972,14 @@ static func _swap_textures(state: GLTFState) -> void:
 		var hq: Image = _hq_cache.get(key)
 		_hq_mutex.unlock()
 		if hq == null:
-			var orig_img := (imgs[i] as ImageTexture).get_image()
+			var orig_img: Image = null      # erst lesen, wenn es eine Ersatzdatei gibt
 			for s in sfx:
 				if s == "":
 					break
 				var p := "%s/textures%s/%s" % [cache_root(), s, file]
 				if FileAccess.file_exists(p) and not _hq_rejected(s, file):
+					if orig_img == null:
+						orig_img = _source_image(state, jimgs[i], imgs[i])
 					hq = Image.load_from_file(p)
 					if hq and not _hq_fits(orig_img, hq):
 						hq = null       # B-042: falsche Proportion/Alpha verloren → nächste Stufe
@@ -998,6 +1000,22 @@ static func _swap_textures(state: GLTFState) -> void:
 			_hq_mutex.unlock()
 	if comp:
 		_compress_state_images(state, swapped)
+
+
+## Bildpunkte einer glTF-Textur, möglichst aus der Datei: get_image() lässt einen Arbeits-Thread des MissionLoader bis
+## zum nächsten Bild warten (RenderingServer), bei 20 Bildern/s je Aufruf ~50 ms. Eingebettete Bilder: aus der Textur.
+## Reads the pixels from the file where possible, as get_image() stalls a loader thread until the next frame.
+static func _source_image(state: GLTFState, jimg: Dictionary, tex: ImageTexture) -> Image:
+	var uri := String(jimg.get("uri", ""))
+	if uri != "" and not uri.begins_with("data:"):
+		var path := state.base_path.path_join(uri.uri_file_decode())
+		var ext := path.get_extension().to_lower()
+		if ext in ["png", "jpg", "jpeg"] and FileAccess.file_exists(path):
+			var img := Image.new()
+			var bytes := FileAccess.get_file_as_bytes(path)
+			if (img.load_png_from_buffer(bytes) if ext == "png" else img.load_jpg_from_buffer(bytes)) == OK:
+				return img
+	return tex.get_image()
 
 
 ## B-042: Ablehnungsliste je Stufe (tools/b042_texcheck.py --write → textures<stufe>/_reject.txt: Farbabweichung,
@@ -1056,7 +1074,8 @@ static func _compress_state_images(state: GLTFState, skip: Dictionary) -> void:
 	for i in imgs.size():
 		if skip.has(i) or not (imgs[i] is ImageTexture):
 			continue
-		var img := (imgs[i] as ImageTexture).get_image()
+		var jimgs: Array = js.get("images", [])
+		var img := _source_image(state, jimgs[i] if i < jimgs.size() else {}, imgs[i])
 		if img == null or img.is_compressed():
 			continue
 		PerfTuning.compress_image(img, normal_src.has(i))
