@@ -267,8 +267,25 @@ func _phase_a2(m: OrigMission) -> void:
 	for n in get_tree().get_nodes_in_group("persistent"):
 		if "persistent_id" in n and n.persistent_id != "":
 			charges[n.persistent_id] = JSON.stringify(n.serialize())
+	# Inventar: ein Dokument abgelegt, eines getragen, eine Mine mehr als zu Beginn
+	var lead := m.squad.leader()
+	OrigInteractive.give_item(lead, 252)
+	check(FieldInventory.drop(lead, "items", 252) == "", "a2: Dokument abgelegt")
+	OrigInteractive.give_item(lead, 252)
+	lead.mines += 1
+	var items: Array = lead.get_meta("orig_items", []).duplicate()
+	items.sort()
+	var mines := lead.mines
+	var drop_pos := lead.global_position
 	m = await _save_load("orig_save_a2")
 	rt = m.runtime
+	lead = m.squad.leader()
+	var items2: Array = lead.get_meta("orig_items", []).duplicate()
+	items2.sort()
+	check(items2 == items and items2.has(252), "a2: Originalgegenstände (Dokument 252) erhalten", "%s / %s" % [items2, items])
+	check(lead.mines == mines, "a2: Minen erhalten", "%d/%d" % [lead.mines, mines])
+	var pile := FieldInventory.pile_near(drop_pos)
+	check(pile != null and FieldInventory.count_at(FieldInventory.view(pile), "items", 252) == 1, "a2: abgelegtes Dokument liegt noch da")
 	_compare(snap, _snapshot(rt), "a2")
 	check(_objectives(m) == obj, "a2: Ziele gleich", _objectives(m))
 	check(_gv(rt) == gv and int(rt.game_values.get(51, 0)) == 3, "a2: SaveGameValues gleich (51 = 3)", _gv(rt))

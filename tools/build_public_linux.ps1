@@ -52,6 +52,8 @@ ORIGINALDATEN (eigene Installation von Hidden & Dangerous 2 noetig)
 
 UPDATE
   Neue Version: Programm, .pck und version.txt gemeinsam ersetzen; orig_cache/ bleibt.
+  Meldet das Spiel beim Start, dass es einen neuen Export braucht: auch pipeline/ und tools/ aus dem neuen Paket
+  uebernehmen, dann bash tools/user/hd2_menu.sh, Menuepunkt 3.
   Meldung "Versionskonflikt" beim Start = Programm und .pck stammen aus verschiedenen Paketen.
 
 MEHRSPIELER
@@ -88,6 +90,8 @@ ORIGINAL GAME DATA (requires your own installation of Hidden & Dangerous 2)
 
 UPDATE
   Replace program, .pck and version.txt together; orig_cache/ stays.
+  If the game says at start-up that it needs a new export: also take pipeline/ and tools/ from the new package,
+  then bash tools/user/hd2_menu.sh, menu item 3.
   "version conflict" at start-up = program and .pck come from different packages.
 
 MULTIPLAYER

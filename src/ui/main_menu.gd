@@ -1054,7 +1054,8 @@ const KEY_CATEGORIES := [
 	[2456, ["tac_regroup", "tac_signal_1", "tac_signal_2", "tac_stand", "tac_crouch", "tac_prone", "tac_sprint",
 		"tac_run", "tac_walk", "tac_slow", "tac_passive", "tac_defensive", "tac_aggressive", "tac_delete",
 		"tac_delete_all", "tac_options", "tac_camera_move", "tac_cam_forward", "tac_cam_backward", "tac_cam_left",
-		"tac_cam_right", "tac_cam_up", "tac_cam_down", "tac_zoom_in", "tac_zoom_out"]],
+		"tac_cam_right", "tac_cam_up", "tac_cam_down", "tac_zoom_in", "tac_zoom_out", "tac_turn_left", "tac_turn_right",
+		"tac_turn_up", "tac_turn_down"]],
 ]
 const KEYS_PER_PAGE := 12      ## Zeilen je Belegungsseite (Platz bis zu den Standard-Knöpfen bei y 626)
 var _keys_part := 0            ## Unterseite innerhalb der Kategorie

@@ -206,6 +206,11 @@ func _setup_objectives() -> void:
 var coop := false
 
 
+## Ohne Missionsskripte bricht nichts ab: außerhalb des Coop bleibt alles im Wegenetz.
+func _nav_skip_bodies() -> Array:
+	return super() if coop else []
+
+
 func _spawn_coop_actors() -> void:
 	coop = true
 	Net.coop.reset()          # neue Karte/Runde: Indizes neu (Server und Client in derselben Reihenfolge)

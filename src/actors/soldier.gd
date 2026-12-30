@@ -56,6 +56,7 @@ const JUMP_VELOCITY := 4.2
 ## Klettern/Überspringen beim Sprung vor einem Hindernis (Höhe über den Füßen, m)
 const CLIMB_MIN := 0.45
 const CLIMB_MAX := 2.3
+const MAX_FALL_SPEED := 55.0  ## m/s; eine eingeklemmte Figur ohne Bodenkontakt sammelte sonst 2700 m/s an und schlug durch den Boden (a4) [E]
 ## Stufen automatisch hinauf (Original: Stufen mit eigener Klz-Flächenkollision, z. B. CZECH3-Wendeltreppe 0,17 m,
 ## begeht die Figur ohne Rampe [B]; Höhe 0,4 m = Navmesh agent_max_climb [E]). Abwärts hält floor_snap_length.
 const STEP_HEIGHT := 0.4
@@ -95,6 +96,7 @@ var fpv_muzzle: Node3D = null       ## Mündung der FPV-Waffe (CameraRig setzt s
 var extra_spread := 0.0             ## Zusatzstreuung (Grad), z. B. KI-Fehler
 var aim_dir_hook: Callable          ## 0.11.7: KI-Zielfehler je Schuss (dir, Weapon) -> dir, gesetzt vom AIBrain
 var is_player_controlled := false
+var tactical_ai := false            ## Taktik-Modus: der SquadBrain führt auch den aktiven Soldaten (bleibt „Spieler“ für Skripte/Gegner)
 
 # --- intern ---
 var model: SoldierModel
@@ -156,6 +158,23 @@ func tool_model_name(key: String = tool) -> String:
 	var names: Array = TOOL_MODELS.get(key, [])
 	var found := OrigWeapons.first_model(names)
 	return found if found != "" else "placeholder:" + key
+
+
+var guard_gait := false      ## Gangart Guard (HUMAN_SETMODE_Guard, Bit 0x8000): eigener Gehclip und Sichtstufe [B], Tempo wie Gehen [?]
+## Waffe hängt auf der Schulter (HUMAN_WeaponOnArm(False)); Zielen, Feuern und Waffenwechsel holen sie in die Hand
+var weapon_slung := false:
+	set(v):
+		if v == weapon_slung:
+			return
+		weapon_slung = v
+		if not is_node_ready():
+			return
+		if model:
+			model.refresh_back_weapon()
+		var w := current_weapon()
+		if w and not v:
+			w.cooldown = maxf(w.cooldown, 0.5)
+			play_weapon_action("draw")
 
 
 func _on_tool_changed(was: String) -> void:
@@ -508,7 +527,7 @@ func _physics_process(delta: float) -> void:
 			velocity = Vector3.ZERO      # B-016: Ragdoll-Leiche liegt fest (Ursprung = Boden unter dem Becken)
 			return
 		if not is_on_floor():
-			velocity.y -= _gravity * delta
+			velocity.y = maxf(velocity.y - _gravity * delta, -MAX_FALL_SPEED)
 			move_and_slide()
 		return
 	if net_puppet:
@@ -557,7 +576,9 @@ func _physics_process(delta: float) -> void:
 	_fall_track(delta)
 	_check_kill_floor()
 	_update_weapon(delta)
-	rotation.y = look_yaw
+	# Setzen rechnet alle ~130 Knoten der Figur neu; in Bewegung immer, sonst blieb sie auf einer Treppe hängen (nw1 Tirpitz, test_stairs T9)
+	if not move_input.is_zero_approx() or absf(angle_difference(rotation.y, look_yaw)) > 1e-4:
+		rotation.y = look_yaw
 	# Lehnen an die anderen Rechner (Netzfigur zeigt den Original-Lehnclip)
 	var lq := roundf(lean * 4.0) / 4.0
 	if lq != _lean_sent:
@@ -590,13 +611,13 @@ func _anim_lod_interval() -> int:
 	if cam == null:
 		return 1
 	var d2 := cam.global_position.distance_squared_to(global_position)
-	return 4 if d2 > 14400.0 else (2 if d2 > 3600.0 else 1)
+	return 4 if d2 > 14400.0 else (2 if d2 > 3600.0 or _rest_n >= 4 else 1)   # nah: ruhende Figur jedes 2. Bild
 
 
 func _update_stance(delta: float) -> void:
 	_stance_lock = maxf(_stance_lock - delta, 0.0)
 	# KI mit Zweibein-/Dreibein-MG (B-012): zum Feuern hinlegen (bzw. hocken), sonst könnte sie nie schießen
-	if not is_player_controlled and not net_puppet and (trigger or aiming) and alive:
+	if (not is_player_controlled or tactical_ai) and not net_puppet and (trigger or aiming) and alive:
 		var cw := current_weapon()
 		if cw and not is_instance_valid(mounted) and vehicle == null:
 			stance_request = maxi(stance_request, 2 - fire_stance_max(cw.data))
@@ -653,6 +674,9 @@ func _update_movement(delta: float) -> void:
 		_update_swim(delta, lvl, mode)
 		return
 	swimming = false
+	if _at_rest():
+		stamina = minf(stamina + 12.0 * delta, 100.0)
+		return
 	var wish := move_input.limit_length(1.0)
 	var speed: float = SPEEDS[stance][mode]
 	if aiming:
@@ -670,7 +694,7 @@ func _update_movement(delta: float) -> void:
 	elif is_on_floor():
 		velocity.y = -0.5
 	else:
-		velocity.y -= _gravity * delta
+		velocity.y = maxf(velocity.y - _gravity * delta, -MAX_FALL_SPEED)
 	_jump_request = false
 	var vy_before := velocity.y
 	var was_floor := is_on_floor()
@@ -714,6 +738,23 @@ func _update_movement(delta: float) -> void:
 						OrigAudio.human_event("move_run", global_position, self)
 
 
+var _rest_pos := Vector3.INF
+var _rest_n := 0
+
+
+## Stehende KI-Figur auf dem Boden: Kollisionsbewegung nur jeden 4. Takt (Boden weg, Aufzug …), sonst übersprungen.
+## Jede Absicht, Geschwindigkeit oder Lageänderung von außen führt sofort zurück zum vollen Takt. `--soldier_rest=0` = aus.
+func _at_rest() -> bool:
+	if is_player_controlled or _jump_request or not is_on_floor() or _stepped_up_t > 0.0 or not move_input.is_zero_approx() \
+			or absf(velocity.x) + absf(velocity.z) > 0.01 or global_position.distance_squared_to(_rest_pos) > 1e-6 \
+			or String(Game.cli.get("soldier_rest", "1")) == "0":
+		_rest_pos = global_position
+		_rest_n = randi() % 4          # Prüfung der Figuren auf die Takte verteilen
+		return false
+	_rest_n += 1
+	return _rest_n % 4 != 0
+
+
 # --- Springen / Klettern (moderne Steuerung: Sprungtaste vor Hindernis = klettern) ---
 var _jump_request := false
 var _climb_t := 0.0
@@ -735,7 +776,7 @@ func jump_or_climb(use_ladder := true) -> void:
 	if stance != Stance.STAND:
 		stance_request = Stance.STAND
 		return
-	if _climb_t > 0.0 or not is_on_floor() or vehicle != null:
+	if _climb_t > 0.0 or not (is_on_floor() or swimming) or vehicle != null:      # schwimmend: an Kai/Treppe heraus
 		return
 	if use_ladder:
 		for l in get_tree().get_nodes_in_group("ladders"):
@@ -759,7 +800,7 @@ func jump_only() -> void:
 
 ## B-015: Original KLETTERN als eigene Aktion: Hindernis vor dem Soldaten, nie springen. Leitern nur per Benutzen.
 func climb_only() -> bool:
-	if stance != Stance.STAND or _climb_t > 0.0 or not is_on_floor() or vehicle != null:
+	if stance != Stance.STAND or _climb_t > 0.0 or not (is_on_floor() or swimming) or vehicle != null:
 		return false
 	return try_climb()
 
@@ -793,10 +834,13 @@ func try_climb() -> bool:
 	var ex: Array[RID] = exclude_rids()
 	# 1. Hindernis vor dem Soldaten (Knie- oder Brusthöhe)
 	var hit := {}
-	for h in [0.5, 1.2, 1.9]:
+	var at_h := 0.0
+	# 0,95 und 1,5: vorkragende Kanten (a4 U-Boot-Deck); `--kante=0` = Stand bis 0.13.2 (nur Vergleichsläufe)
+	for h in [0.5, 1.2, 1.9] if String(Game.cli.get("kante", "1")) == "0" else [0.5, 1.2, 1.9, 0.95, 1.5]:
 		var q := PhysicsRayQueryParameters3D.create(feet + Vector3.UP * h, feet + Vector3.UP * h + fwd * 1.0, 1, ex)
 		hit = space.intersect_ray(q)
 		if not hit.is_empty():
+			at_h = h
 			break
 	if hit.is_empty():
 		return false
@@ -818,6 +862,10 @@ func try_climb() -> bool:
 	elif beyond.is_finite() and h_top <= 1.4 and _fits(beyond):
 		dest = beyond                                   # über Zaun/Mauer steigen
 	if not dest.is_finite():
+		return false
+	# vorkragende Kante: über dem Kopf muss frei sein, sonst ginge es durch Balken und Decken (NORMANDY F_room17)
+	if at_h in [0.95, 1.5] and not space.intersect_ray(PhysicsRayQueryParameters3D.create(feet + Vector3.UP,
+			Vector3(feet.x, top.y + 1.7, feet.z), 1, ex)).is_empty():
 		return false
 	_climb_from = feet
 	_climb_mid = Vector3(feet.x, top.y + 0.15, feet.z) + fwd * 0.25
@@ -1148,6 +1196,8 @@ func _update_weapon(delta: float) -> void:
 	var w := current_weapon()
 	if w == null:
 		return
+	if weapon_slung and (aiming or trigger):
+		weapon_slung = false
 	var can_fire := not stance_transitioning() and not (move_mode == MoveMode.RUN and is_moving() and not aiming)
 	if not stance_allows_fire(w.data):
 		can_fire = false
@@ -1846,6 +1896,7 @@ func cycle_weapon(dir: int) -> void:
 
 
 func _on_weapon_switched() -> void:
+	weapon_slung = false
 	var w := current_weapon()
 	if model:
 		model.set_weapon(w.data if w else null)
@@ -2078,9 +2129,10 @@ func _serialize_base(ws: Array) -> Dictionary:
 	return {
 		"pos": [global_position.x, global_position.y, global_position.z],
 		"yaw": look_yaw, "health": health, "stamina": stamina, "stance": stance,
-		"alive": alive, "slot": current_slot, "weapons": ws, "medkits": medkits,
+		"alive": alive, "slot": current_slot, "slung": weapon_slung, "guard": guard_gait, "weapons": ws, "medkits": medkits,
 		"disguised": disguised, "uniform": uniform_color.to_html(), "helmet": helmet_style,
 		"disguise_value": disguise_value,
+		"inv": FieldInventory.export_state(self), "loot": get_meta("orig_loot", []),
 	}
 
 
@@ -2099,6 +2151,12 @@ func deserialize(d: Dictionary) -> void:
 		weapons.append(Weapon.deserialize(wd) if wd != null else null)
 	current_slot = int(d.get("slot", 0))
 	_on_weapon_switched()
+	weapon_slung = bool(d.get("slung", false))
+	guard_gait = bool(d.get("guard", false))
+	# Originalgegenstände (Dokumente, Schlüssel), Sprengstoff, Minen, Rückenwaffe; ältere Stände ohne „inv“: Startausrüstung
+	if d.get("inv") is Dictionary:
+		FieldInventory.import_state(self, FieldInventory.ints(d["inv"]))
+		set_meta("orig_loot", FieldInventory.ints(d.get("loot", [])))
 	stance = int(d.get("stance", 0))
 	stance_request = stance
 	_apply_capsule(stance)

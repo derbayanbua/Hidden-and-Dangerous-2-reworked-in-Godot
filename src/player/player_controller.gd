@@ -450,6 +450,9 @@ static func auto_reload(s: Soldier) -> bool:
 func _physics_process(_delta: float) -> void:
 	if not is_instance_valid(active) or not active.alive:
 		return
+	if active.tactical_ai:
+		_suppress_fire = true
+		return                         # Taktik-Modus: SquadBrain führt ihn
 	if not input_enabled or ui_blocking():
 		active.move_input = Vector3.ZERO
 		active.trigger = false

@@ -296,7 +296,7 @@ func _want_fpv(z: bool) -> bool:
 		return false
 	# Zwischensequenz/Skriptkamera: die Szene filmt die eigene Figur von außen (AFRICA1 Soldat stellen) – im Original
 	# ist die Ego-Ansicht dann aus und die Figur vollständig sichtbar; sonst blieb der Körper ausgeblendet
-	if _script_camera():
+	if _script_camera() or target.tactical_ai:
 		return false
 	if mode == Mode.FIRST or target.using_binoculars or z:
 		return true

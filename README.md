@@ -118,7 +118,7 @@ Dieses Projekt steht in keiner Verbindung zu ihnen und wird von ihnen weder unte
 - Waffen-/Ausrüstungswahl per Mausrad-Liste, Granate sofort mit G, heilen/Medikit mit H, frei umbelegbare Tasten
 - Scharfe Oberfläche in jeder Auflösung und jedem Seitenverhältnis (bis 4K/5K, 21:9)
 - Vereinfachtes Inventar (Taschen + Rucksack als ein gemeinsamer Bereich)
-- Taktische Karte mit Einzelbefehlen (pausiert das Spiel)
+- Taktische 3D-Ansicht in Echtzeit: Kamera frei drehen und neigen, jedem Soldaten einzeln Befehle geben, Pause jederzeit
 - Leitern, Türen, Schalter und Sprengplätze per Benutzen-Taste; Schutz vor Sackgassen, wenn ein benötigter
   Gegenstand fehlt
 - Optional KI-hochskalierte HD-Texturen (aus den eigenen Originaltexturen erzeugt)
@@ -170,9 +170,9 @@ Die erzeugten Daten stammen aus dem eigenen Spiel und dürfen nicht weitergegebe
 
 > 💡 **Nur einmal exportieren:** Die einmal exportierten bzw. hochskalierten Originaldaten (`orig_cache\`) und die
 > eingerichteten Werkzeuge (`werkzeuge\`) können bei **jedem neuen Release weiterverwendet** werden. Für ein Update
-> nur `DangerousHidden2.exe`, `DangerousHidden2.pck` und `version.txt` ersetzen bzw. das neue Paket in denselben
-> Ordner entpacken. Nur wenn die Versionshinweise ausdrücklich einen neuen Export verlangen, Menüpunkt 3 erneut
-> ausführen – bereits erledigte Schritte werden dabei übersprungen.
+> das neue Paket in denselben Ordner entpacken. Braucht die neue Version einen neuen Export, meldet das Spiel das beim
+> Start zusammen mit dem Datum des letzten Exports. Dann Menüpunkt 3 erneut ausführen; Schritte, die sich nicht
+> geändert haben, werden übersprungen.
 
 ## Schnellstart
 
@@ -209,9 +209,9 @@ V 1./3. Person · F1–F4 Soldat wählen · M taktische Karte · F5/F9 Schnellsp
 Weitere Tasten wie im Original: P Pause · I Inventar · Rücktaste Gegenstand fallen lassen · B Fernglas · ' Aktionsmenü ·
 Komma bzw. O Missionsziele · Alt Handbremse · H Erste Hilfe · MMT Feuermodus · X/U/J/K/L/N/T Direktbefehle.
 Auf der taktischen Karte gelten die Original-Taktiktasten (G sammeln, V/B Signal, Q/E stehen/liegen, F/C/X/Z,
-Rücktaste/Entf löschen, Pfeiltasten verschieben, Ziffernblock +/− zoomen). Alle Aktionen des Originals stehen im
-Optionsmenü (Tastenbelegung) und lassen sich umbelegen; einige sind ab Werk frei, z. B. Gangart schneller/langsamer
-(Gehen/Schleichen), Springen und Klettern getrennt sowie Interface-Modus.
+Rücktaste/Entf löschen, Pfeiltasten verschieben, Ziffernblock +/− zoomen, 4/6/8/2 oder MMT drehen und neigen,
+P anhalten). Alle Aktionen des Originals stehen im Optionsmenü (Tastenbelegung) und lassen sich umbelegen; einige sind
+ab Werk frei, z. B. Gangart schneller/langsamer (Gehen/Schleichen), Springen und Klettern getrennt sowie Interface-Modus.
 
 *Gemacht von Fans für Fans. Wenn euch das gefällt: Kauft das Original und spielt es – es lohnt sich bis heute.*
 
@@ -318,7 +318,7 @@ project is not affiliated with, endorsed or reviewed by them.
 - Weapon/equipment selection via a mouse-wheel list, instant grenade with G, heal/medkit with H, fully rebindable keys
 - Sharp UI in every resolution and aspect ratio (up to 4K/5K, 21:9)
 - Simplified inventory (pockets + backpack as one shared area)
-- Tactical map with individual orders (pauses the game)
+- Tactical 3D view in real time: rotate and tilt the camera freely, give each soldier individual orders, pause at any time
 - Ladders, doors, switches and demolition spots via the use key; protection against dead ends if a required item is
   missing
 - Optional AI-upscaled HD textures (generated from your own original textures)
@@ -368,9 +368,9 @@ installs system packages itself. "Start game" launches `DangerousHidden2.x86_64`
 The generated data comes from your own game and must not be redistributed.
 
 > 💡 **Export only once:** once exported and/or upscaled, the original data (`orig_cache\`) and the installed tools
-> (`werkzeuge\`) can be **reused with every new release**. To update, just replace `DangerousHidden2.exe`,
-> `DangerousHidden2.pck` and `version.txt`, or unpack the new package into the same folder. Only run menu item 3
-> again if the release notes explicitly ask for a new export – steps already done are skipped.
+> (`werkzeuge\`) can be **reused with every new release**. To update, unpack the new package into the same
+> folder. If the new version needs a new export, the game says so at start, together with the date of the last export.
+> Then run menu item 3 again; steps that have not changed are skipped.
 
 ## Quick start
 
@@ -406,9 +406,9 @@ V 1st/3rd person · F1–F4 select soldier · M tactical map · F5/F9 quick save
 More keys as in the original: P pause · I inventory · Backspace drop item · B binoculars · ' action menu ·
 comma or O objectives · Alt handbrake · H first aid · MMB fire mode · X/U/J/K/L/N/T direct orders.
 On the tactical map the original tactical keys apply (G gather, V/B signal, Q/E stand/prone, F/C/X/Z,
-Backspace/Del delete, arrow keys pan, numpad +/− zoom). All actions of the original are in the options menu (key
-bindings) and can be rebound; some are unbound by default, e.g. gait faster/slower (walk/sneak), separate jump and
-climb, and interface mode.
+Backspace/Del delete, arrow keys pan, numpad +/− zoom, 4/6/8/2 or MMB rotate and tilt, P pause).
+All actions of the original are in the options menu (key bindings) and can be rebound; some are unbound by default,
+e.g. gait faster/slower (walk/sneak), separate jump and climb, and interface mode.
 
 *Made by fans for fans. If you like it: buy the original and play it – it is still worth it today.*
 

@@ -265,12 +265,13 @@ func _run_arc1(rt: LsRuntime, c: Soldier) -> void:
 	rt.call_api(ve, "HUMAN_SETALARM", [["num", 0]])
 	check(not eb._alarm_notified and is_equal_approx(eb.morale, 19.0) and eb.state != EnemyBrain.State.COMBAT,
 		"ARC-5: HUMAN_SetAlarm(False) gibt frei, ohne OnAlarmDone", "Moral %.0f" % eb.morale)
-	# A1-2 [E]: BoardVehicle("", True, 0) sitzt nicht ab; ("", False) weiter Absitzen
+	# R-14 [B]: leerer Name oder False = aussteigen
 	es.set_meta("mg_post", es)
 	rt.call_api(ve, "HUMAN_BOARDVEHICLE", [["str", ""], ["num", 1], ["num", 0]])
-	var kept := es.has_meta("mg_post")
+	var left := not es.has_meta("mg_post")
+	es.set_meta("mg_post", es)
 	rt.call_api(ve, "HUMAN_BOARDVEHICLE", [["str", ""], ["num", 0], ["num", 0]])
-	check(kept and not es.has_meta("mg_post"), "A1-2: leerer Name + einsteigen tut nichts, aussteigen bleibt")
+	check(left and not es.has_meta("mg_post"), "R-14: leerer Name steigt mit True und False aus")
 	await _run_no2(rt, es, eb, c)
 
 

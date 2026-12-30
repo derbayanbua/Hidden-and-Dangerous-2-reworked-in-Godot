@@ -447,6 +447,9 @@ Mission_Steps() {
   printf '%s\t%s\n' fmt_klz.py "$m"
   printf '%s\t%s\n' fmt_meshplayer.py "$m"
   printf '%s\t%s\n' fmt_mp_screens.py "$m"
+  printf '%s\t%s\n' fmt_glows.py "$m"
+  printf '%s\t%s\n' fmt_lightmaps.py "$m"
+  printf '%s\t%s\n' fmt_fauna.py "$m"
   [ "$m" = "AFRICA6" ] && printf '%s\n' fmt_ju88.py
   return 0
 }
@@ -464,6 +467,9 @@ General_Steps() {
   printf '%s\t%s\t%s\n' dabing "$(L "Gesichtsdaten der Sprache" "Lip-sync face data")" fmt_dabing.py
   printf '%s\t%s\t%s\t%s\n' characters_morph "$(L "Alle Figuren mit Gesichtsanimation" "All characters with facial animation")" export_characters.py --all
   printf '%s\t%s\t%s\t%s\t%s\n' blood "$(L "Bluttexturen" "Blood textures")" fmt_blood.py "$o" "$c"
+  printf '%s\t%s\t%s\n' particles "$(L "Partikeleffekte" "Particle effects")" fmt_particles.py
+  printf '%s\t%s\t%s\n' heads "$(L "Helme und Mützen" "Helmets and caps")" export_head_items.py
+  printf '%s\t%s\t%s\n' faces "$(L "Gesichter der Skriptfiguren" "Faces of scripted characters")" fmt_faces.py
   printf '%s\t%s\t%s\n' humanzones "$(L "Trefferzonen" "Hit zones")" fmt_humanzones.py
   printf '%s\t%s\t%s\n' gamedata "$(L "Missionsdatenbank" "Mission database")" fmt_gamedata.py
   printf '%s\t%s\t%s\n' roster "$(L "Soldaten und Ausrüstung" "Soldiers and equipment")" fmt_roster.py
@@ -496,14 +502,12 @@ Action_Export() {
   mkdir -p "$CFG_ZIEL" "$LOG_DIR"
   EXPORT_LOG="$LOG_DIR/export_$(date +%Y%m%d_%H%M%S).log"; : > "$EXPORT_LOG"
   STATE_FILE="$CFG_ZIEL/.dh2_export_status.txt"; STATE=()
-  if [ "$NEU" = 1 ]; then rm -f "$STATE_FILE"
-  elif [ -f "$STATE_FILE" ]; then
-    # Datei kann unter Windows entstanden sein (BOM, CRLF)
-    while IFS= read -r line; do line="${line//$'\r'/}"; line="${line#$'\xEF\xBB\xBF'}"; [ -n "$line" ] && STATE["$line"]=1; done < "$STATE_FILE"
-  fi
-  # Letzte Zeile ohne Zeilenende abschließen, damit angehängte Einträge nicht verschmelzen
-  [ -s "$STATE_FILE" ] && [ -n "$(tail -c 1 "$STATE_FILE")" ] && printf '\n' >> "$STATE_FILE"
   export DH2_ORIG="$CFG_ORIG" DH2_CACHE="$CFG_ZIEL" DH2_WAV_TABLES="$WERKZEUGE/wav_tables.json" PYTHONIOENCODING=utf-8 PYTHONUTF8=1
+  # Schritte, deren Konverter sich seit dem letzten Export geändert haben, gelten nicht mehr als erledigt
+  local gueltig line; local -a neu=(); [ "$NEU" = 1 ] && neu=(neu)
+  gueltig=$("$PY" -I "$PIPELINE/cache_stand.py" status "${neu[@]}") || { Err "$(L "Export-Status konnte nicht gelesen werden (cache_stand.py)." "Export status could not be read (cache_stand.py).")"; return 1; }
+  while IFS= read -r line; do STATE["$line"]=1; done <<< "$gueltig"
+  [ "$PROBELAUF" = 1 ] || printf '%s\n' "$gueltig" > "$STATE_FILE"
   Say "$(L "  Quelle (nur lesen): $CFG_ORIG" "  Source (read-only): $CFG_ORIG")"
   Say "$(L "  Ziel:               $CFG_ZIEL" "  Target:             $CFG_ZIEL")"
   Say "$(L "  Protokoll:          $EXPORT_LOG" "  Log:                $EXPORT_LOG")"
@@ -565,6 +569,8 @@ Action_Export() {
     for t in "${fehler[@]}"; do Say "     - $t" "$C_Y"; done
     Say "$(L "  Ein erneuter Start wiederholt nur die fehlgeschlagenen Schritte." "  Running again repeats only the failed steps.")"
   else Ok "$(L "Export abgeschlossen ($dauer min)." "Export finished ($dauer min).")"; fi
+  # Stand für den Hinweis beim Spielstart: gilt nur nach einem vollständigen, fehlerfreien Export
+  if [ ${#fehler[@]} -eq 0 ] && [ -z "$MISSIONEN$SCHRITTE" ]; then Run_Py "Stand" cache_stand.py fertig voll; else Run_Py "Stand" cache_stand.py fertig; fi
   Log "Export beendet, Fehler: ${#fehler[@]}"
   return 0
 }
@@ -733,6 +739,7 @@ Action_Status() {
   c="$CFG_ZIEL"
   Say "$(L "  Spieldaten: $c" "  Game data: $c")"
   [ -d "$c" ] || { Warn "$(L "Noch nicht exportiert (Menüpunkt 3)." "Not exported yet (menu item 3).")"; return 0; }
+  [ -n "$py" ] && Say "$(L "  Letzter Export (Stand/benötigt):" "  Last export (level/required):") $(DH2_CACHE="$c" "$py" -I "$PIPELINE/cache_stand.py")"
   for m in $CAMPAIGN; do if [ -f "$c/$(lower "$m")/scene.glb" ]; then camp=$((camp + 1)); else fehlen="${fehlen:+$fehlen, }$m"; fi; done
   for m in $MULTI; do [ -f "$c/$(lower "$m")/scene.glb" ] && mpd=$((mpd + 1)); done
   local nc nm; nc=$(printf '%s\n' $CAMPAIGN | wc -l); nm=$(printf '%s\n' $MULTI | wc -l)

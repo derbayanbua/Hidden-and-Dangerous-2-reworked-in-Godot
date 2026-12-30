@@ -12,6 +12,7 @@ $proj = Split-Path $PSScriptRoot -Parent
 New-Item -ItemType Directory -Force "$proj\test_output" | Out-Null
 $suites = @(
   @{ name = "check_scripts"; args = "--headless -- --autoplay=check_scripts" },
+  @{ name = "test_cache_stand"; args = "--headless -- --autoplay=test_cache_stand" },
   @{ name = "test_gameplay"; args = "--headless -- --mission=m01_funkfeuer --autoplay=test_gameplay" },
   @{ name = "test_graphics"; args = "--headless -- --mission=m01_funkfeuer --autoplay=test_graphics" },
   @{ name = "test_systems";  args = "--headless -- --mission=m01_funkfeuer --autoplay=test_systems" },
@@ -43,6 +44,17 @@ $suites = @(
   @{ name = "test_re1"; args = "--headless -- --mission=a1_blizzard --autoplay=test_re1" },
   @{ name = "test_snd1"; args = "--headless -- --mission=a1_blizzard --autoplay=test_snd1" },
   @{ name = "test_hit1"; args = "--headless -- --mission=a1_blizzard --autoplay=test_hit1" },
+  @{ name = "test_flee1"; args = "--headless -- --mission=a1_blizzard --autoplay=test_flee1" },
+  @{ name = "test_nav2"; args = "--headless -- --mission=a4_eisberg --autoplay=test_nav2 --test_timeout=850" },
+  @{ name = "test_wat1"; args = "--headless -- --mission=a3_rendezvous --autoplay=test_wat1" },
+  @{ name = "test_ark1"; args = "--headless -- --mission=a4_eisberg --autoplay=test_ark1" },
+  @{ name = "test_ark1_a3"; args = "--headless -- --mission=a3_rendezvous --autoplay=test_ark1" },
+  @{ name = "test_ark2"; args = "--headless -- --mission=a2_erkundung --autoplay=test_ark2" },
+  @{ name = "test_ark2_a3"; args = "--headless -- --mission=a3_rendezvous --autoplay=test_ark2" },
+  @{ name = "test_ark2b"; args = "--headless -- --mission=af1_spaghetti_airport --autoplay=test_ark2b" },
+  @{ name = "test_ark2b_a4"; args = "--headless -- --mission=a4_eisberg --autoplay=test_ark2b" },
+  @{ name = "test_ondeath"; args = "--headless -- --mission=a4_eisberg --autoplay=test_ondeath" },
+  @{ name = "test_stairs_nw1"; args = "--headless -- --autoplay=test_stairs --maps=nw1_dampfleitung --tag=_nw1" },
   @{ name = "test_alarm_orig"; args = "--headless -- --mission=a2_erkundung --autoplay=test_alarm_orig" },
   @{ name = "test_sp_ki_wege"; args = "--headless -- --mission=a1_blizzard --autoplay=test_sp_ki_wege" },
   @{ name = "test_af1_defenders"; args = "--headless -- --mission=af1_spaghetti_airport --autoplay=test_af1_defenders" },
@@ -111,7 +123,7 @@ $suites = @(
   @{ name = "test_fix0103"; args = "--headless -- --mission=m01_funkfeuer --autoplay=test_fix0103 --area_guard=1" },   # 0.10.3 Auto-Nachladen + Einsatzgebiet (Kartengrenze)
   @{ name = "test_fix0103_border"; args = "--headless -- --mission=af1_spaghetti_airport --autoplay=test_fix0103 --area_guard=1 --phase=border" },   # Einsatzgebiet über m_af1_border
   @{ name = "test_fix0103_bu2"; args = "--headless -- --mission=bu2_bergkoenig --autoplay=probe_gap_drive --strict=1 --veh=Sherman --goals=Sherman08,Sherman09,Sherman13,Sherman18 --godlike=BU2_Allied02 --dur=420 --speed=2 --test_timeout=1500"; timeout = 1800 },   # Sherman am 23°-Hang
-  @{ name = "test_fix0103_no2"; args = "--headless -- --mission=no2_schwerttaenzer --autoplay=probe_gap_drive --strict=1 --goal_r=3.5 --veh=Hakl --goals=Hakl_4,Hakl_5 --sig=r_n2_wave2_1:1@3;r_n2_wave2_1:10@6 --dur=90 --speed=1 --test_timeout=900"; timeout = 1200 },   # Halbkette bis Hakl_5
+  @{ name = "test_fix0103_no2"; args = "--headless -- --mission=no2_schwerttaenzer --autoplay=probe_gap_drive --strict=1 --goal_r=3.5 --veh=Hakl --goals=Hakl_4,Hakl_5 --sig=r_n2_wave2_1:1@8;r_n2_wave2_1:10@11 --dur=90 --speed=1 --test_timeout=900"; timeout = 1200 },   # Halbkette bis Hakl_5; Signal erst nach delay(4500) + SetAlarmType des Skripts
   @{ name = "test_commands"; args = "--headless -- --mission=m01_funkfeuer --autoplay=test_commands" },
   @{ name = "test_follow_spacing"; args = "--headless -- --mission=m01_funkfeuer --autoplay=test_follow_spacing" },
   @{ name = "test_no2_squad"; args = "--headless -- --mission=no2_schwerttaenzer --autoplay=test_no2_squad" },
@@ -150,6 +162,7 @@ $suites = @(
   @{ name = "test_mp_weapons"; args = "--headless -- --autoplay=test_mp_weapons --phase=all"; mp = $true },
   @{ name = "test_dedicated"; args = "--headless -- --autoplay=test_dedicated --profiles_dir=user://test_ded --noimport"; mp = $true },
   @{ name = "test_dedicated_spawn"; args = "--headless -- --autoplay=test_dedicated_spawn --setup_gate=1 --profiles_dir=user://test_ded_spawn --noimport"; mp = $true; timeout = 2500 },   # 0.11.6 Spawn auf dediziertem Server mit Setup-Sperre
+  @{ name = "test_dedicated_mapswitch"; args = "--headless -- --autoplay=test_dedicated_mapswitch --setup_gate=0 --profiles_dir=user://test_ded_sw --noimport"; mp = $true; timeout = 2400 },   # 0.13.3 zweiter Kartenwechsel waehrend des Ladens
   @{ name = "test_dedicated_soak"; args = "--headless -- --autoplay=test_dedicated_soak --soak_min=12 --mem_log_s=15 --profiles_dir=user://test_ded_soak --noimport"; mp = $true; group = "full"; timeout = 2400 },   # 0.11.7 Langlauf kurz (nur -Full)
   @{ name = "test_dedicated_soak_long"; args = "--headless -- --autoplay=test_dedicated_soak --soak_min=130 --mem_log_s=60 --soak_tag=long --profiles_dir=user://test_ded_soak --noimport"; mp = $true; group = "soak"; timeout = 10800 },   # 0.11.7 Langlauf >= 2 h (nur -Only)
   @{ name = "test_dedicated_ui"; args = "--headless -- --autoplay=test_dedicated_ui --profiles_dir=user://test_ded_ui --noimport"; mp = $true },   # 0.10.3 Konfigurationsmenue dedizierter Server

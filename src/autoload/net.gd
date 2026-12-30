@@ -1504,6 +1504,7 @@ func kick(id: int, msg_victim: String, msg_all: String) -> void:
 ## --- Server-Grenzen: maxping, maxinactivity, maxfreq, floodprotect (ServerLauncher „Advanced“) ---------------
 var _active_ms := {}          ## Peer-ID -> letzte Spieleraktivität (ms): Bewegung, Blick, Aktion, Chat
 var _ready_peers := {}        ## Peer-ID -> Karte geladen (_client_ready); vorher keine Ping-/Inaktivitätsprüfung
+var _map_up := false          ## Server: Mission der laufenden Runde hat sich gemeldet (mission_ready)
 var _ping_over := {}          ## Peer-ID -> Sekunden ununterbrochen über maxping
 var _chat_times := {}         ## Peer-ID -> Zeitstempel der letzten Chatzeilen (Flood-Schutz)
 var _muted_until := {}
@@ -1824,6 +1825,7 @@ func _begin_match() -> void:
 	_respawn.clear()
 	_vip.clear()
 	_ready_peers.clear()          # Karte wird neu geladen: Grenzen erst wieder nach _client_ready prüfen
+	_map_up = false
 	_ping_over.clear()
 	_corpse_poses.clear()         # 0.11.7: Leichen der alten Karte/Runde (Langlauf-Speicher)
 	_hp_sent.clear()
@@ -1842,6 +1844,11 @@ func _begin_match() -> void:
 func mission_ready(_m: Node) -> void:
 	if not is_online:
 		return
+	# Zweiter Wechsel während des Ladens: Der Lader entlädt/parst schon die nächste Karte, diese Mission ist abgelöst.
+	# Sonst landen ihre Bots in der neuen Runde (freigegebene Soldaten) bzw. der Client meldet sich zu früh bereit.
+	if MissionLoader.instance()._phase in ["unload", "parse"]:
+		print("NET: Meldung einer abgelösten Karte verworfen")
+		return
 	print("NET: Mission bereit (Server: ", multiplayer.is_server(), ")")
 	if _m and not _m.get_node_or_null("SupportStrike"):
 		support = SupportStrike.new()
@@ -1851,6 +1858,9 @@ func mission_ready(_m: Node) -> void:
 		if not dedicated:
 			_server_spawn(1)
 		_add_bots()
+		_map_up = true
+		for id in _ready_peers.keys():
+			_client_sync(id)          # Clients, die vor dem Server fertig waren
 	else:
 		_client_ready.rpc_id(1)
 	_ensure_hud(_m)
@@ -1868,11 +1878,19 @@ func _client_ready() -> void:
 	var id := multiplayer.get_remote_sender_id()
 	# B-023 M-002: nur einmal je Beitritt bzw. Kartenladen (_ready_peers wird beim Neuladen geleert); vorher löste
 	# jeder Aufruf _server_spawn aus (Heilung/Teleport/Respawn-Zeit umgangen)
-	if _ready_peers.has(id):
+	if _ready_peers.get(id, false):
 		_reject_log(id, "client_ready", "wiederholt")
 		return
-	_ready_peers[id] = true
+	# false = Server lädt selbst noch: mission_ready holt den Spawn nach. Die Meldung kann noch zur alten Karte gehören,
+	# deshalb bleibt danach genau eine weitere erlaubt.
+	_ready_peers[id] = _map_up
 	_touch(id)
+	if _map_up:
+		_client_sync(id)
+
+
+## Server: aktuellen Stand der Karte an einen bereiten Client senden und ihn spawnen
+func _client_sync(id: int) -> void:
 	for pid in _soldiers:
 		var s: Soldier = _soldiers[pid]
 		if is_instance_valid(s) and s.alive:

@@ -223,6 +223,26 @@ func nearest_node(pos: Vector3, radius: float) -> int:
 	return best
 
 
+## Knoten, die ab start höchstens radius m Weglänge entfernt sind (ohne start), hd2.exe 0x520530 [B].
+## shortcut: nur Grundkanten, Skriptkanten (CheckpointJoin) ergänzen, sobald eine Mission beides zusammen nutzt
+func nodes_within(start: int, radius: float) -> Array:
+	if start < 0:
+		return []
+	var dist := {start: 0.0}
+	var open := [start]
+	while not open.is_empty():
+		var n: int = open.pop_back()
+		for j in base_adj[n]:
+			if j < 0 or j >= base_pos.size():
+				continue
+			var d: float = dist[n] + (base_pos[n] as Vector3).distance_to(base_pos[j])
+			if d <= radius and d < dist.get(j, INF):
+				dist[j] = d
+				open.append(j)
+	dist.erase(start)
+	return dist.keys()
+
+
 ## Kürzester Weg (Länge) im Gesamtnetz aus Grundkanten und Skriptkanten (CheckpointJoin über die Namen), AStar3D.
 ## Rückgabe {"nodes": [Knoten…] inkl. Start/Ziel, "script_edge": true wenn eine Skriptkante benutzt wird}; leer = keine Verbindung.
 func route_nodes(a: int, b: int) -> Dictionary:

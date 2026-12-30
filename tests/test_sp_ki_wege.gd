@@ -40,8 +40,11 @@ func _run() -> void:
 		var s := node as Soldier
 		if s and s.alive and s.team != m.squad.leader().team:
 			var eb := s.get_node_or_null("EnemyBrain") as EnemyBrain
-			if eb and eb.runtime != null and not eb.script_control and not eb.suspended:
+			if eb and eb.runtime != null and not eb.suspended and s.vehicle == null:
 				b = eb
+				if rt.vm_for(s):
+					rt.vm_for(s).paused = true
+				b.script_control = false
 				break
 	check(b != null, "Gegner mit Original-KI gefunden")
 	if b == null:
@@ -81,6 +84,8 @@ func _run() -> void:
 	check(b.plan_walk_route(start, start + Vector3(0, 0, 5000)).is_empty(), "Ziel ohne Knoten: Navmesh-Rueckfall")
 	if goal.is_finite():
 		b.set_state(EnemyBrain.State.GUARD)
+		# R-7: beim Ruhigwerden geht die Steuerung an das Skript zurück, daher erst danach freigeben
+		b.script_control = false
 		b.home_pos = goal
 		var r0 := b.walk_routes
 		b.move_to(goal, Soldier.MoveMode.RUN)

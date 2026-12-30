@@ -235,6 +235,9 @@ func _do_save(slot: String) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause") or event.is_action_pressed("pause_game"):   # B-015: Original PAUSE (P)
+		var m := Game.current_mission()
+		if not _open and m and m.tactical_map and m.tactical_map.is_open:
+			return                          # Esc schließt die Karte, P hält sie an (TacticalMap)
 		if _open and is_instance_valid(player_setup):
 			_close_player_setup()           # Esc schließt zuerst das SPIELER-SETUP (Menü bleibt offen)
 		elif _open and page == "saves":

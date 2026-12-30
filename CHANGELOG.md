@@ -1,5 +1,136 @@
 # Changelog
 
+## 0.13.3 (30.12.2026)
+
+**DE**
+- **Flucht im Kampf wie im Original:** Gegner fliehen nur noch bei Moral unter 20 oder ohne Schusswaffe, und nur vor einem
+  Feind, den sie sehen. Ein leeres Gewehr ist kein Fluchtgrund mehr; vorher liefen Karabinerschützen nach vier Ladestreifen
+  weg (AFRICA1). Der Fluchtweg führt über das Wegenetz etwa 40 m von allen gesehenen Feinden weg. Danach wartet der Gegner
+  6 s und flieht nur weiter, wenn ein Feind näher als 20 m kommt oder dann noch zu sehen ist. Die Panik endet erst bei
+  Moral über 40 mit Waffe. Gibt es keinen Fluchtweg, ergibt er sich.
+- **Leeres Gewehr (eigene Ergänzung):** Der Gegner holt sich passende Munition von einem Toten in der Nähe, sonst geht er in
+  Deckung oder zurück zu seinem Posten. Dokumente und Schlüssel bleiben bei der Leiche.
+- `--flee1=0` stellt den Stand davor her. Neuer Test `test_flee1`.
+- **Eisschollen in ARCTIC4:** Die drei Schollen, die beim Näherkommen abbrechen, gehören nicht mehr zum Wegenetz. Vorher
+  führten Wege nach dem Abbruch über Eis, das nicht mehr da war, und Kameraden blieben dort zurück. Auch das Original-Wegenetz führt nicht über die Schollen.
+  Als Mehrspieler-Arena bleibt die Karte unverändert, weil dort nichts abbricht. `--nav_floes=1` stellt den Stand davor her.
+  Neuer Test `test_nav2`.
+- **Hinweis auf nötigen Export:** Der Export schreibt jetzt Datum und Stand nach `orig_cache/cache_stand.json`. Braucht eine
+  Spielversion neuere Daten, meldet das Spiel das beim Start mit dem Datum des letzten Exports. Menüpunkt 3 wiederholt dann
+  nur die Schritte, die sich geändert haben. **Vorhandene Exporte haben noch keinen Stand und müssen einmal vollständig neu
+  erstellt werden.** Neuer Test `test_cache_stand`.
+- **Vollständiger Export:** Das Werkzeug für Spieler (Windows und Linux) erzeugt jetzt auch Partikeleffekte, Leuchteffekte,
+  Lichtdaten, Helme und Mützen, die Gesichter der Skriptfiguren sowie Vögel und Fische. Diese Daten fehlten bisher in
+  selbst erstellten Exporten. Scheitern Leuchteffekte oder Lichtdaten einer Mission, gilt der Schritt nicht mehr als erledigt.
+- **Export mit Maps_U.dta:** Ausgaben des Spiels mit `Maps_U.dta` statt `Maps_C.dta` lassen sich jetzt exportieren (PR #1).
+  Groß- und Kleinschreibung der Dateinamen spielt dabei auch unter Linux keine Rolle.
+- **Inventar im Spielstand:** Aufgehobene Dokumente, Schlüssel und Waffen, Sprengstoff, Minen und die Rückenwaffe bleiben nach
+  dem Laden erhalten, ebenso abgelegte Gegenstände. Vorher hatte jeder wieder seine Startausrüstung; aufgehobene Dokumente
+  waren dann verloren und das Ziel nicht mehr erfüllbar (etwa in ARCTIC4). Ältere Spielstände laden wie bisher.
+- **Leistung auf Originalkarten:** Kleine Levelteile werden wieder richtig zusammengefasst, die Grafikkarte bekommt deutlich
+  weniger Einzelobjekte. Bei der Sichtweite CLASSIC griff das Zusammenfassen vorher kaum, vor allem in Operation
+  Schwerttänzer.
+- **Leistung bei vielen Soldaten:** Stehende KI-Soldaten kosten nur noch einen Bruchteil der Rechenzeit. In Einsätzen mit
+  vielen Figuren (Operation Schwerttänzer: rund 80) kam die Berechnung vorher nicht nach und das Spiel ruckelte.
+- **Taktische Karte als 3D-Ansicht in Echtzeit:** Die Karte (M) zeigt das Gelände jetzt räumlich, das Spiel läuft weiter. Die
+  Kamera lässt sich drehen und neigen (Ziffernblock 4/6/8/2 oder mittlere Maustaste). Auch der aktive Soldat nimmt Befehle an.
+  Ein Klick auf einen bekannten Gegner ist ein Angriffsbefehl. P oder „Echtzeit“ hält das Spiel an und setzt es fort.
+- **Kameraden schieben sich nicht mehr vom Deck:** Beim Folgen weichen sich Kameraden nur noch dorthin aus, wo Boden ist. In
+  ARCTIC3 fiel vorher fast immer einer vom U-Boot oder Kai ins Wasser und kam nicht mehr mit.
+- **Aus dem Wasser an Land:** Wer an einen niedrigen Kai oder an eine Treppe schwimmt, klettert mit der Leertaste heraus. Vorher
+  ging das nur, wo der Grund flach auslief. Neuer Test `test_wat1`.
+- **Klettern an vorkragenden Kanten:** Die Leertaste erkennt jetzt auch Kanten, unter denen nichts ist. Am U-Boot in ARCTIC4
+  gelang der Schritt aufs Deck vorher nur aus wenigen Winkeln. `--kante=0` = vorher.
+- **Falltempo:** Es ist auf 55 m/s begrenzt. Eine eingeklemmte Figur wurde vorher immer schneller und stürzte durch den Boden.
+- **Einsatzziele beim Tod eines Gegners:** Starb ein Gegner durch einen einzigen Treffer aus der Nähe, zählte sein Tod für das
+  Einsatzziel manchmal nicht. In ARCTIC4 blieb so "Verhindern Sie, dass das U-Boot untertaucht" für immer offen.
+  Ein Gefangener, der nach dem Laden eines Spielstands erschossen wird, zählt nicht mehr doppelt. Test: `test_ondeath`.
+- **Gegner nach dem Originalskript (alle Originaleinsätze):** Solange ein Skript einen Gegner führt, kämpft er nicht mehr von
+  sich aus. Erst wenn das Skript endet, übernimmt die KI: Sie kämpft, wenn sie den Feind sieht, sonst sucht sie am Alarmort.
+  `--r7=0` stellt den Stand davor her.
+- **Ruhende Gegner:** Gegner, die laut Originalskript noch ruhen, wachen nicht mehr auf, wenn in der Nähe ein Kamerad stirbt.
+- **Suche wie im Original:** Suchende warten 15 bis 25 s am Suchpunkt, gehen dann zurück und ruhen 2 bis 5 s. `--r6=0` stellt
+  den Stand davor her.
+- **Arktis:** Fünf Soldaten in ARCTIC3 laufen nach dem Wecken nicht mehr an ihren Startplatz zurück. Drei Schlafende in ARCTIC4
+  schlafen in der Hocke. Blickrichtung und Liegen aus dem Skript gelten auch in Ruhe (`--arc3=0` = vorher).
+- **Kamera in Zwischensequenzen:** Sie schwenkt mit dem Drehtempo aus dem Skript. Neuer Test `test_ark1`.
+- **Skriptbefehle wie im Original:** Der Befehl zum Absitzen wirkt jetzt immer. Figuren hängen ihre Waffe auf Skriptbefehl weg
+  und nehmen sie wieder in die Hand. Zufallswege führen über das Original-Wegenetz statt quer über das Gelände; in ARCTIC3
+  kehren die sechs Fahrzeugsoldaten nach dem Alarm an ihren Platz zurück. Führer drehen sich beim Warten zum Spieler.
+  Gehanimationen aus Skripten laufen unterwegs weiter (Wissenschaftler in ARCTIC2). Neuer Test `test_ark2`.
+- **Formationen (AFRICA4, ALPS1, ARCTIC3, CZECH3, CZECH5):** Gruppen aus dem Skript laufen in der Aufstellung und mit den
+  Abständen des Originals (2,5 bis 45 m). Ist ein Platz nicht erreichbar oder liegt er im Wasser, rückt der Mann näher an den
+  Führer. `--form2=0` stellt den Stand davor her.
+- **Freie MG- und Flak-Stellungen:** Ein Gegner in der Nähe besetzt sie von sich aus, wenn er von dort auf einen gesehenen Feind
+  schießen kann (`--post2=0` = vorher).
+- **Mehrspieler-Server:** Kam ein zweiter Karten- oder Rundenwechsel, während der Server noch lud, konnte danach niemand mehr beitreten. Neuer Test `test_dedicated_mapswitch`.
+- **Wachgang:** Skriptwachen gehen mit der Wachanimation des Originals und haben dabei eine eigene Sichtbarkeitsstufe
+  (`--guard2=0` = vorher). Neuer Test `test_ark2b`.
+
+**EN**
+- **Fleeing in combat as in the original:** enemies now flee only with morale below 20 or without a firearm, and only from an
+  enemy they can see. An empty rifle is no longer a reason to flee; previously riflemen ran away after four clips (AFRICA1).
+  The escape route follows the path network to about 40 m from all enemies in sight. The enemy then waits 6 s and keeps
+  fleeing only if an enemy comes closer than 20 m or is still in sight afterwards. Panic ends only at morale above 40 with
+  a weapon. If there is no escape route, he surrenders.
+- **Empty rifle (own addition):** the enemy takes matching ammunition from a dead soldier nearby, otherwise he takes cover or
+  returns to his post. Documents and keys stay with the body.
+- `--flee1=0` restores the previous behaviour. New test `test_flee1`.
+- **Ice floes in ARCTIC4:** the three floes that break away as you approach are no longer part of the path network. Previously,
+  paths still led across ice that was gone, and comrades were left behind there. The original path network does not cross the floes either. As a multiplayer arena
+  the map is unchanged, because nothing breaks away there. `--nav_floes=1` restores the previous behaviour. New test
+  `test_nav2`.
+- **Notice when a new export is needed:** the export now writes its date and level to `orig_cache/cache_stand.json`. If a game
+  version needs newer data, the game says so at start with the date of the last export. Menu item 3 then repeats only the
+  steps that have changed. **Existing exports have no level yet and must be recreated in full once.** New test
+  `test_cache_stand`.
+- **Complete export:** the player tool (Windows and Linux) now also creates particle effects, glow effects, light data,
+  helmets and caps, the faces of scripted characters, and birds and fish. Until now this data was missing from exports
+  players made themselves. If glow effects or light data fail for a mission, the step no longer counts as done.
+- **Export with Maps_U.dta:** editions of the game that ship `Maps_U.dta` instead of `Maps_C.dta` can now be exported (PR #1).
+  Letter case of the file names does not matter, on Linux either.
+- **Inventory in saved games:** picked-up documents, keys and weapons, explosives, mines and the weapon on the back are kept
+  after loading, as are dropped items. Previously everyone had their starting equipment again; picked-up documents were then
+  lost and the objective could no longer be completed (for example in ARCTIC4). Older saved games load as before.
+- **Performance on original maps:** small level parts are properly combined again, so the graphics card receives far fewer
+  separate objects. With the CLASSIC view distance, combining barely worked before, above all in Operation Sword Dancer.
+- **Performance with many soldiers:** standing AI soldiers now use only a fraction of the computing time. In missions with
+  many characters (Operation Sword Dancer: around 80) the calculation could not keep up before and the game stuttered.
+- **Tactical map as a 3D view in real time:** the map (M) now shows the terrain in 3D while the game keeps running. The camera
+  can be rotated and tilted (numpad 4/6/8/2 or middle mouse button). The active soldier takes orders as well. Clicking a known
+  enemy is an attack order. P or "real time" pauses and resumes the game.
+- **Comrades no longer push each other off the deck:** while following, comrades now only step aside to where there is ground. In
+  ARCTIC3, one of them used to fall off the submarine or quay into the water almost every time and was left behind.
+- **Out of the water:** swim up to a low quay or a staircase and press the space bar to climb out. Previously this only worked
+  where the bottom sloped gently. New test `test_wat1`.
+- **Climbing overhanging edges:** the space bar now also detects edges with nothing underneath. On the submarine in ARCTIC4
+  the step onto the deck previously worked only from a few angles. `--kante=0` = previous.
+- **Fall speed:** it is limited to 55 m/s. Previously a wedged character kept getting faster and fell through the ground.
+- **Objectives when an enemy dies:** if an enemy was killed by a single hit at close range, his death sometimes did not count
+  for the objective. In ARCTIC4 this left the goal of stopping the submarine from diving open forever.
+  A prisoner shot after loading a save no longer counts twice. Test: `test_ondeath`.
+- **Enemies follow the original script (all original missions):** while a script controls an enemy, he no longer fights on his
+  own. The AI takes over only when the script ends: it fights if it can see the enemy, otherwise it searches the place of the
+  alarm. `--r7=0` restores the previous behaviour.
+- **Dormant enemies:** enemies the original script still keeps dormant no longer wake up when a comrade dies nearby.
+- **Searching as in the original:** searching enemies wait at the search point for 15 to 25 s, then walk back and rest for 2 to
+  5 s. `--r6=0` restores the previous behaviour.
+- **Arctic:** five soldiers in ARCTIC3 no longer run back to their starting place after waking up. Three sleepers in ARCTIC4
+  sleep in a crouch. View direction and lying down from the script now also apply at rest (`--arc3=0` = previous).
+- **Camera in cutscenes:** it turns at the speed given in the script. New test `test_ark1`.
+- **Script commands as in the original:** the command to dismount now always works. Characters sling their weapon on a script
+  command and take it in hand again. Random walks follow the original path network instead of cutting across the terrain; in
+  ARCTIC3 the six vehicle soldiers return to their place after the alarm. Guides turn to the player while waiting. Walking
+  animations from scripts keep playing on the way (scientist in ARCTIC2). New test `test_ark2`.
+- **Formations (AFRICA4, ALPS1, ARCTIC3, CZECH3, CZECH5):** groups set up by the script move in the original arrangement and
+  spacing (2.5 to 45 m). If a place cannot be reached or lies in water, the man moves closer to the leader. `--form2=0`
+  restores the previous behaviour.
+- **Unmanned machine gun and flak positions:** a nearby enemy mans them on his own if he can fire from there at an enemy he has
+  seen (`--post2=0` = previous).
+- **Multiplayer server:** if a second map or round change came while the server was still loading, nobody could join afterwards. New test `test_dedicated_mapswitch`.
+- **Guard walk:** script guards use the original guard animation and have their own visibility level while doing so
+  (`--guard2=0` = previous). New test `test_ark2b`.
+
 ## 0.13.2 (25.12.2026)
 
 **DE**

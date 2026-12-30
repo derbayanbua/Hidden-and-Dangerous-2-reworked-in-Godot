@@ -57,6 +57,7 @@ var _script_target := Vector3.INF
 var _alarm_notified := false
 ## HUMAN_SetWaitForPlayer: beim Führen anhalten, wenn der Spieler zurückbleibt
 var wait_for_player := false
+var wait_turn := false            ## HUMAN_SetWaitForPlayer Argument 4: beim Warten zum aktiven Soldaten drehen (0x58E2B1) [B]
 var wait_stop_dist := 12.0
 var wait_resume_dist := 8.0
 var _waiting_player := false
@@ -152,7 +153,7 @@ func script_move_done() -> bool:
 	if done and _script_target.is_finite():
 		_script_target = Vector3.INF
 		_script_prio = false
-		if not script_control:
+		if not script_control or _r7():
 			# B-036c: Posten = erreichte Stelle (sonst läuft die Wache in der Delay-Pause zum Spawn zurück)
 			home_pos = soldier.global_position
 			home_yaw = soldier.look_yaw
@@ -349,6 +350,7 @@ func attack_done() -> bool:
 ## (ARCTIC1 r_arc1a_walker*.scr). Die eigene KI übernimmt den anstehenden Alarm: gesehener Feind → Kampf, sonst zum Ort
 ## des Alarmreizes (HUMAN_MoveToAlarm-Ziel). Posten = aktuelle Stelle (der Skriptweg hat ihn verlegt). Vorher blieb der
 ## Soldat in „Wache“ und lief zum Spawnpunkt zurück, bis ihn ein neuer Reiz traf [E Übergabe; Original-KI nicht dekodiert].
+## R-7: Übergabe erst mit EndScript (0x58F680 → 0x5A3F20) [B], nicht schon mit HUMAN_SETAIMODE_*; `--r7=0` = Stand davor.
 func leave_script_control() -> void:
 	if not script_control:
 		return
@@ -618,7 +620,10 @@ func _alarm_done() -> void:
 		_add_morale(100.0)
 	elif _orig_rules() and arc1_on():
 		morale = maxf(morale, minf(morale + 100.0, 100.0))
-	_notify_script("ONALARMDONE")
+	if _notify_script("ONALARMDONE") and _r7():
+		script_control = true       # R-7 [B] 0x590700: Steuerung zurück an das Skript, Umsehen 0
+		look_around = 0
+		script_look_at = Vector3.INF
 
 
 ## ARC-4 [B]: Suspend meldet die Figur von den Reizen ab (0x5A7F50), HUMAN_SETEVENTS(True) wieder an (0x5A7FA0), auch
@@ -675,36 +680,80 @@ func _unregistered() -> bool:
 	return not events_enabled and state != State.COMBAT and _orig_rules() and noa_on()
 
 
-func _notify_script(key: String) -> void:
-	if runtime and is_instance_valid(runtime):
-		runtime.notify(soldier, key)
+func _notify_script(key: String) -> bool:
+	return runtime != null and is_instance_valid(runtime) and runtime.notify(soldier, key)
+
+
+## R-6 (Suchende) an; `--r6=0` = feste Suchzeiten wie bis 0.13.2 (nur Vergleichsläufe)
+static func r6_on() -> bool:
+	return String(Game.cli.get("r6", "1")) != "0"
+
+
+func _r6() -> bool:
+	return _orig_rules() and r6_on()
+
+
+## R-7 (vor EndScript handelt nur das Skript) an; `--r7=0` = Stand bis 0.13.2 (nur Vergleichsläufe)
+static func r7_on() -> bool:
+	return String(Game.cli.get("r7", "1")) != "0"
+
+
+## Nur Gegner: Verbündete und Neutrale führt weiter AllyBrain
+func _r7() -> bool:
+	return soldier.team == Soldier.TEAM_AXIS and _orig_rules() and r7_on()
+
+
+## R-5 (Gangart Guard: Clip und Sichtstufe) an; `--guard2=0` = wie Gehen (nur Vergleichsläufe)
+static func guard2_on() -> bool:
+	return String(Game.cli.get("guard2", "1")) != "0"
+
+
+## R-14 (KI besetzt Stellungen selbst) an; `--post2=0` = nur per Skript (nur Vergleichsläufe)
+static func post2_on() -> bool:
+	return String(Game.cli.get("post2", "1")) != "0"
+
+
+## ARC-3 (Skriptblick und Liegen auch in Ruhe) an; `--arc3=0` = Stand bis 0.13.2 (nur Vergleichsläufe)
+static func arc3_on() -> bool:
+	return String(Game.cli.get("arc3", "1")) != "0"
 
 
 func _script_tick(delta: float) -> void:
 	if script_stance >= 0:
 		soldier.stance_request = script_stance
-	if script_look_at.is_finite() and not has_move_target():
-		look_at_point(script_look_at + Vector3.UP * 1.5, delta, 4.0)
-	elif look_around > 0 and not has_move_target():
-		# HUMAN_LookAround(n): Umsehen um die aktuelle Blickrichtung (Weite nach n – ANNAHME, Stufen nicht belegt)
-		_look_around_t += delta
-		var yaw := _look_around_base + sin(_look_around_t * 0.6) * minf(0.25 * look_around, 1.2)
-		soldier.look_yaw = rotate_toward(soldier.look_yaw, yaw, 4.0 * delta) if re1_on() else yaw
+	if not has_move_target():
+		_script_look(delta)
 	soldier.move_mode = script_move_mode
 	if wait_for_player and has_move_target():
 		var nearest := INF
+		var player := Vector3.ZERO
 		for p in get_tree().get_nodes_in_group("team_0"):
 			var ps := p as Soldier
-			if ps and ps != soldier and ps.alive and ps.is_player_controlled:
-				nearest = minf(nearest, distance_to(ps.global_position))
+			if ps and ps != soldier and ps.alive and ps.is_player_controlled and distance_to(ps.global_position) < nearest:
+				nearest = distance_to(ps.global_position)
+				player = ps.global_position
 		if nearest > wait_stop_dist:
 			_waiting_player = true
 		elif nearest < wait_resume_dist:
 			_waiting_player = false
 		if _waiting_player:
 			soldier.move_input = Vector3.ZERO
+			if wait_turn and nearest < INF:
+				look_at_point(player + Vector3.UP * 1.5, delta, 4.0)
 			return
 	update_movement(delta, true)
+
+
+func _script_look(delta: float) -> void:
+	if script_look_at.is_finite():
+		look_at_point(script_look_at + Vector3.UP * 1.5, delta, 4.0)
+	elif look_around > 0:
+		# HUMAN_LookAround(n): Umsehen um die aktuelle Blickrichtung (Weite nach n – ANNAHME, Stufen nicht belegt)
+		_look_around_t += delta
+		var yaw := _look_around_base + sin(_look_around_t * 0.6) * minf(0.25 * look_around, 1.2)
+		soldier.look_yaw = rotate_toward(soldier.look_yaw, yaw, 4.0 * delta) if re1_on() else yaw
+
+
 var flank_origin := Vector3.INF   ## Position bei der Flankenentscheidung
 var orig_fsm: OrigCombatFsm       ## AP-3: Kampfautomat 0x549AE0 (nur Originalmissionen offline, im Kampf)
 var _search_limit := -1.0
@@ -756,6 +805,9 @@ func _physics_process(delta: float) -> void:
 		# als „ruhender“ Akteur geradeaus weiter, den Hang hinunter und aus der Karte.
 		soldier.move_input = Vector3.ZERO
 		soldier.trigger = false
+		# ARC-12 [B] 0x4226F9: Suspend greift erst nach 2 s, die Haltung davor wird noch eingenommen (ARCTIC4 AG_In_1–3 hocken)
+		if script_stance >= 0 and _orig_rules():
+			soldier.stance_request = script_stance
 		# DH2-NO2-2 [E]: Feuerauftrag im Schlaf verfällt sofort (NORMANDY2 Ally_1 → Sniper_3 Signal 15 → IllFire) – Skript
 		# wartet nicht bis zum Zeitlimit, nach dem Wecken wird nichts nachgeschossen. Zustellung im Original offen [?].
 		if no2a_on():
@@ -771,7 +823,7 @@ func _physics_process(delta: float) -> void:
 	_call_cooldown = maxf(_call_cooldown - delta, 0.0)
 	if _script_alarm_t > 0.0:
 		_script_alarm_t -= delta
-		if _script_alarm_t <= 0.0 and _alarm_notified and script_control:
+		if _script_alarm_t <= 0.0 and _alarm_notified and script_control and not _r7():   # R-7: nur die KI beendet den Alarm
 			_alarm_done()
 	if attack_left > 0.0:
 		attack_left -= delta
@@ -782,12 +834,13 @@ func _physics_process(delta: float) -> void:
 			and soldier.vehicle.has_method("seat_weapon") and soldier.vehicle.seat_weapon(soldier.seat_index) != null):
 		_mounted_tick(delta)
 		return
-	if (script_control and not _zombie_fights()) or script_move_active():
+	var scripted := (script_control and not _zombie_fights()) or script_move_active()
+	if scripted and (has_move_target() or not _r7()):
 		_script_tick(delta)
 		return
 	# perf_gross: Tick-Staffelung nach Distanz (nur Ruhezustände Wache/Patrouille, Verhalten unverändert –
 	# der Zustand bekommt die aufgelaufene Zeit). > 60 m jedes 2., > 120 m jedes 4. Bild. `--ai_lod=0` = aus.
-	if (state == State.GUARD or state == State.PATROL) and _ai_lod_on:
+	if (scripted or state == State.GUARD or state == State.PATROL) and _ai_lod_on:
 		_lod_acc += delta
 		_lod_n += 1
 		if _lod_n >= _lod_every:
@@ -797,6 +850,9 @@ func _physics_process(delta: float) -> void:
 			return
 		delta = _lod_acc
 	_lod_acc = 0.0
+	if scripted:
+		_script_tick(delta)
+		return
 	_state_time += delta
 	_shout_cooldown = maxf(_shout_cooldown - delta, 0.0)
 	match state:
@@ -808,7 +864,7 @@ func _physics_process(delta: float) -> void:
 	if stationary and state != State.GUARD:
 		stop_moving()
 	update_movement(delta, state != State.COMBAT or (orig_fight.face_move if orig_fight != null
-		else (orig_fsm != null and orig_fsm.face_move)))
+		else (orig_fsm.face_move if orig_fsm != null else _flee1())))    # FLEE1: Flucht/Munition holen = in Laufrichtung
 
 
 var _lod_acc := 0.0
@@ -842,7 +898,7 @@ func set_state(s: int) -> void:
 	# Original-Skriptereignisse: OnAlarm beim Eintritt in den Kampf, OnAlarmDone bei Beruhigung
 	if s == State.COMBAT:
 		_script_alarm(_stimulus, target.global_position if is_instance_valid(target) else soldier.global_position)
-	elif (s == State.GUARD or s == State.PATROL) and _alarm_notified:
+	elif (s == State.GUARD or s == State.PATROL) and (_alarm_notified or (_r7() and not script_control)):
 		_alarm_done()
 	# Original-Missionsmusik: Action, solange mindestens ein Gegner im Kampf ist (hd2.exe 0x5832F0 -> 0x69E920)
 	OrigAudio.set_combat(self, s == State.COMBAT)
@@ -871,6 +927,11 @@ func set_state(s: int) -> void:
 	_engaged_time = 0.0
 	_flanked = false
 	_flank_retry = 0.0
+	_flee_goal = Vector3.INF
+	_flee_wait = 0.0
+	_empty_goal = Vector3.INF
+	_empty_wait = 0.0
+	_empty_corpse = null
 	if s != State.COMBAT:
 		cease_fire()
 	orig_fsm = null    # AP-3: Automat startet bei jedem Kampfeintritt neu (Zustand 0)
@@ -881,12 +942,21 @@ func set_state(s: int) -> void:
 
 func _guard(delta: float) -> void:
 	# ARC-3/NO2-4 (nur Haltung): Skript-Hocken bleibt in Originalmissionen auch in Ruhe/nach dem Alarm (DeAlarm-Punkte)
-	var crouch := _orig_rules() and no2a_on() and script_stance == Soldier.Stance.CROUCH
+	# Schalter zuletzt: läuft je Wache und Takt
+	var crouch := script_stance == Soldier.Stance.CROUCH and _orig_rules() and no2a_on()
+	var away := distance_to(home_pos) > 1.5
+	var arc3 := (script_stance == Soldier.Stance.PRONE or script_look_at.is_finite() or look_around > 0) \
+			and _orig_rules() and arc3_on()
 	soldier.stance_request = Soldier.Stance.CROUCH if crouch else Soldier.Stance.STAND
-	if distance_to(home_pos) > 1.5:
+	if arc3 and not away and script_stance == Soldier.Stance.PRONE:
+		soldier.stance_request = Soldier.Stance.PRONE
+	if away:
 		move_to(home_pos, Soldier.MoveMode.WALK)
 		return
 	stop_moving()
+	if arc3 and (script_look_at.is_finite() or look_around > 0):
+		_script_look(delta)
+		return
 	# langsames Umsehen um die Grundrichtung (HUMAN_LookAround)
 	var sweep := sin(_state_time * 0.35) * 0.6 * (1.0 + alert_level)
 	soldier.look_yaw = rotate_toward(soldier.look_yaw, home_yaw + sweep, delta * 1.2)
@@ -965,8 +1035,11 @@ func _find_flank(tpos: Vector3, threat_eye: Vector3) -> Vector3:
 
 func _combat(delta: float) -> void:
 	perception.forget_dead()
-	# Panik (Moral < 20) ohne Standhaftigkeit und Feind ≥ 15 m: Flucht (Original-Zustand 0x4000002) [B]; Fluchtweg 25 m [E]
-	if ((morale < 20.0 and morale_initial < 90.0) or not is_armed()) and not (is_armed() and morale_initial >= 75.0) \
+	if _flee1():
+		if _flee_tick(delta) or _empty_tick(delta):
+			return
+	# Stand vor FLEE1: Panik (Moral < 20 oder ohne Munition) und Feind ≥ 15 m: Flucht 25 m vom Ziel weg [E]
+	elif ((morale < 20.0 and morale_initial < 90.0) or not is_armed()) and not (is_armed() and morale_initial >= 75.0) \
 			and is_instance_valid(target) and target.alive and distance_to(target.global_position) >= SURRENDER_DIST:
 		if not has_move_target() or arrived(1.5):
 			var away := soldier.global_position - target.global_position
@@ -992,6 +1065,8 @@ func _combat(delta: float) -> void:
 		_no_los_time = 0.0
 	else:
 		_no_los_time += delta
+	if _post_tick(delta):
+		return
 	if (target == null or not target.alive) and not ((orig_fsm != null or orig_fight != null) and _orig_rules()):
 		target = null
 		set_state(State.SEARCH)
@@ -1237,7 +1312,32 @@ func _orig_fsm_tick(delta: float) -> void:
 		set_state(_calm_state())
 
 
+## R-6 [B] 0x549AE0: Suchpunkt → 15–25 s → Heimweg → 2–5 s Ruhe → Ende (OnAlarmDone), dieselben Zustände 15/14/2/13/12 wie
+## nach einem Kampf (OrigCombatFsm). Ohne gemerkten Ort 5 s statt 15–25 s.
+func _search_orig(delta: float) -> void:
+	var t := perception.best_target()
+	if t:
+		target = t
+		_stimulus = AL_SEE
+		set_state(State.COMBAT)
+		return
+	if orig_fsm == null:
+		var p := Vector3.INF
+		if investigate_pos != Vector3.ZERO:
+			p = reachable_point(_leash_clamp(investigate_pos))
+			if not p.is_finite():
+				p = soldier.global_position
+		orig_fsm = OrigCombatFsm.new(self)
+		orig_fsm.start_search(p)
+	soldier.aiming = orig_fsm.state in [OrigCombatFsm.S_SEARCH, OrigCombatFsm.S_SEARCH_ARRIVED]
+	if not orig_fsm.tick(delta):
+		set_state(_calm_state())
+
+
 func _search(delta: float) -> void:
+	if _r6():
+		_search_orig(delta)
+		return
 	soldier.stance_request = Soldier.Stance.STAND
 	soldier.aiming = true
 	search_time += delta
@@ -1275,7 +1375,7 @@ static func b044_switch() -> bool:
 
 ## AF1-Verteidiger (0.10.3): Zombie (0x400) kämpft/sucht selbst, sobald er im Kampf bzw. in der Suche danach ist.
 func _zombie_fights() -> bool:
-	return zombie_mode and (state == State.COMBAT or state == State.SEARCH) and hear_alarm_fix()
+	return zombie_mode and (state == State.COMBAT or state == State.SEARCH) and hear_alarm_fix() and not _r7()
 
 
 ## AF1-Verteidiger (0.10.3): gehörter Schuss bleibt Alarm (Suche) statt „Untersucht“; `--af1def=0` = Stand davor.
@@ -1327,6 +1427,209 @@ func _flee_point(away: Vector3) -> Vector3:
 var _flee_goal := Vector3.INF
 var _flee_bad: Array = []
 
+## DH2-FLEE1 [B] 0x54B8F0: Fluchtetappe nur vor gesehenem Feind, ohne Neuentscheidung bis zur Ankunft, danach 6 s warten
+## (Feind < 20 m → sofort weiter). Ohne gesehenen Feind bleibt die Figur, wo sie ist.
+const FLEE_WAIT := 6.0
+const FLEE_NEAR := 20.0
+const FLEE_DIST := 40.0
+var _panic := false
+var _flee_wait := 0.0
+
+
+## `--flee1=0` = Stand davor (nur Vergleichsläufe)
+static func flee1_on() -> bool:
+	return String(Game.cli.get("flee1", "1")) != "0"
+
+
+func _flee1() -> bool:
+	return _orig_rules() and flee1_on()
+
+
+## Panik [B] 0x5487DF/0x54867C: ab Moral < 20 (nicht bei Grundmoral ≥ 90) oder ohne Schusswaffe, bis Moral > 40 mit Waffe
+func _in_panic() -> bool:
+	var trigger := (morale < 20.0 and morale_initial < 90.0) or not has_gun()
+	_panic = trigger or (_panic and _flee1() and morale <= 40.0)
+	return _panic
+
+
+func _flee_running() -> bool:
+	return _flee_goal.is_finite() and _move_target.is_finite() and _move_target.distance_to(_flee_goal) < 0.5 and not arrived(1.5)
+
+
+## true = Panik bestimmt diesen Takt (Flucht, Warten, Ergeben), false = normal kämpfen/suchen
+func _flee_tick(delta: float) -> bool:
+	var t := perception.best_target()
+	var lost := t == null and not (is_instance_valid(target) and target.alive)
+	if not _in_panic() or (has_gun() and morale_initial >= 75.0) or (lost and not _flee_running()):
+		if _flee_goal.is_finite() or _flee_wait > 0.0:
+			_flee_goal = Vector3.INF
+			_flee_wait = 0.0
+			stop_moving()
+		return false
+	cease_fire()
+	orig_fsm = null
+	orig_fight = null
+	if _surrender_delay >= 0.0 or _flee_running():
+		return true
+	if _flee_goal.is_finite():
+		if distance_to(_flee_goal) > 3.0:      # abgebrochener Weg (Nachbau-Kollision): Knoten künftig meiden [E]
+			_flee_bad.append(_flee_goal)
+			if _flee_bad.size() > 8:
+				_flee_bad.pop_front()
+		_flee_goal = Vector3.INF
+		_flee_wait = FLEE_WAIT
+	stop_moving()
+	var d := distance_to(t.global_position) if t else INF
+	var again := _flee_wait > 0.0
+	_flee_wait = maxf(_flee_wait - delta, 0.0)
+	if t == null or (again and d >= FLEE_NEAR) or (not again and d < SURRENDER_DIST):   # < 15 m: _check_surrender
+		return true
+	target = t
+	var path := _flee_path()
+	if path.is_empty():
+		_begin_surrender(t)      # kein Weg → ergeben (0x54BCFC) [B]
+		return true
+	_flee_goal = path[path.size() - 1]
+	soldier.stance_request = Soldier.Stance.STAND
+	move_to(_flee_goal, Soldier.MoveMode.RUN)
+	if path.size() > 1:
+		_walk_queue = path          # genau diesen Weg laufen, nicht den kürzesten (der am Feind vorbeiführen kann)
+		agent.target_position = path[0]
+	return true
+
+
+## Gewehr leer (FLEE1) [E, Original offen]: bei Feindsicht Munition vom nächsten Toten holen, sonst in Deckung ducken.
+## Ohne Feindsicht übernimmt danach wieder die Suche. false = normal kämpfen/suchen.
+const EMPTY_REACH := 30.0
+const EMPTY_WAIT := 4.0
+var _empty_goal := Vector3.INF
+var _empty_wait := 0.0
+var _empty_corpse: Soldier
+
+
+func _empty_tick(delta: float) -> bool:
+	_empty_wait = maxf(_empty_wait - delta, 0.0)
+	var moving := _empty_goal.is_finite() and has_move_target() and not arrived(1.2)
+	if is_armed() or not has_gun() or (perception.best_target() == null and not moving and _empty_wait <= 0.0):
+		_empty_goal = Vector3.INF
+		_empty_corpse = null
+		return false
+	cease_fire()
+	orig_fsm = null
+	orig_fight = null
+	if moving:
+		return true
+	stop_moving()
+	if is_instance_valid(_empty_corpse) and distance_to(_empty_corpse.global_position) < 2.5 and _take_ammo(_empty_corpse):
+		return true
+	_empty_corpse = null
+	soldier.stance_request = Soldier.Stance.CROUCH
+	if _empty_wait > 0.0 or stationary:
+		return true
+	_empty_wait = EMPTY_WAIT
+	_empty_goal = Vector3.INF
+	var best := EMPTY_REACH
+	for n in get_tree().get_nodes_in_group("corpses"):
+		var c := n as Soldier
+		if c == null or distance_to(c.global_position) >= best or not _empty_ok(c.global_position) or not _take_ammo(c, true):
+			continue
+		var p := reachable_point(c.global_position)
+		if p.is_finite():
+			best = distance_to(c.global_position)
+			_empty_corpse = c
+			_empty_goal = p
+	if _empty_corpse == null and perception.best_target():
+		var cover := find_cover(perception.best_target().eye_position(), EMPTY_REACH)
+		if cover.is_finite() and _empty_ok(cover):
+			_empty_goal = reachable_point(cover)
+		elif distance_to(home_pos) > 3.0:
+			_empty_goal = reachable_point(home_pos)      # keine Deckung: zurück zum Posten
+	if _empty_goal.is_finite():
+		soldier.stance_request = Soldier.Stance.STAND
+		move_to(_empty_goal, Soldier.MoveMode.RUN)
+	return true
+
+
+## Im Postengebiet oder näher am Posten als jetzt – so läuft niemand weg
+func _empty_ok(p: Vector3) -> bool:
+	return _in_leash(p) or p.distance_to(home_pos) < distance_to(home_pos)
+
+
+## Nur Munition: Dokumente/Schlüssel (`orig_loot`) bleiben für den Spieler an der Leiche. probe = nur prüfen.
+func _take_ammo(c: Soldier, probe := false) -> bool:
+	for cw: Weapon in c.weapons:
+		if cw == null or cw.total_ammo() <= 0 or cw.data.action in [WeaponData.Action.MELEE, WeaponData.Action.THROWN]:
+			continue
+		for w: Weapon in soldier.weapons:
+			if w and w.data.caliber == cw.data.caliber:
+				if probe:
+					return true
+				var left := cw.total_ammo() - w.add_ammo(cw.total_ammo())
+				cw.in_mag = mini(cw.in_mag, left)
+				cw.reserve = left - cw.in_mag
+				return true
+	return false
+
+
+## Fluchtweg 0x521480 [B]: A* im Fußwegenetz ab dem nächsten Knoten (≤ 5 m), Schätzwert 40/Abstand − 1 zum ungünstigsten
+## gesehenen Feind, Knoten ≤ 2 m am Feind gesperrt; Ziel = erster gefundener Nachbarknoten ≥ 40 m von allen (nie der
+## Startknoten). [] = kein Weg. Ohne Netz der alte Fächer, Stellungsposten können nicht weg [E].
+# shortcut: nur Grundkanten, keine Skriptkanten (CheckpointJoin) – nachziehen, wenn eine Flucht daran scheitert.
+func _flee_path() -> Array:
+	if stationary:
+		return []
+	var net := OrigCombatFsm.walk_net(self)
+	if net == null:
+		var away := soldier.global_position - target.global_position
+		away.y = 0.0
+		var fp := _flee_point(away.normalized())
+		return [fp] if fp.is_finite() else []
+	var seen := perception.visible_now.keys().filter(func(e): return is_instance_valid(e) and e.alive \
+		and perception.visible_now[e] and perception.awareness.get(e, 0.0) >= 1.0)
+	var fear := func(k: int) -> float:
+		var near := INF
+		for e: Soldier in seen:
+			near = minf(near, (net.base_pos[k] as Vector3).distance_to(e.global_position))
+		return INF if near <= 2.0 else maxf(FLEE_DIST / near - 1.0, 0.0)
+	var start := net.nearest_node(soldier.global_position, WALK_SNAP)
+	if start < 0:
+		return []
+	var h := {start: fear.call(start)}
+	if h[start] == INF:
+		return []
+	var g := {start: 0.0}
+	var prev := {}
+	var open: Array = [start]
+	while not open.is_empty():
+		var bi := 0
+		for i in open.size():
+			if g[open[i]] + h[open[i]] < g[open[bi]] + h[open[bi]]:
+				bi = i
+		var k: int = open.pop_at(bi)
+		var links: Array = net.base_adj[k].duplicate()
+		links.reverse()             # Original prüft die Verbindungen von hinten
+		for j: int in links:
+			if j < 0 or j >= net.base_pos.size() or int(net.base_flags[j]) & 0x100:    # gesperrt [B] 0x57BA7F
+				continue
+			if not h.has(j):
+				h[j] = fear.call(j)
+			var ng: float = g[k] + (net.base_pos[k] as Vector3).distance_to(net.base_pos[j])
+			if h[j] == INF or ng >= g.get(j, INF):
+				continue
+			g[j] = ng
+			prev[j] = k
+			var p: Vector3 = net.base_pos[j]
+			if h[j] < 1.0 / 256.0 and not _flee_bad.any(func(q): return p.distance_to(q) < 1.0):
+				var path: Array = []
+				var c := j
+				while c != start:
+					path.push_front(net.base_pos[c])
+					c = prev[c]
+				return path
+			if not open.has(j):
+				open.append(j)
+	return []
+
 
 ## Suche (Zustand „Sucht“): Zufallspunkt um den Suchort; nur erreichbare Punkte, die nicht schon hier liegen (vorher lag der
 ## an die Leine geklemmte Punkt oft auf der eigenen Stelle bzw. hinter einer Netzinsel → Soldat stand 15–40 s). Sonst
@@ -1360,6 +1663,9 @@ func _search_point() -> Vector3:
 ## Alarm/Geräusch: zum (an die Leine geklemmten) Ort rennen. B-044: ohne Weg dorthin (Netzinsel, Leuchtturmspitze …) nicht
 ## loslaufen – die Suche wählt dann erreichbare Punkte (_search_point) [E].
 func _alarm_move(p: Vector3) -> void:
+	if _r6():
+		orig_fsm = null      # neue Suche ab investigate_pos (_search_orig), im Gehen (0x4010 [B])
+		return
 	if b044_fix():
 		var rp := reachable_point(p)
 		if not rp.is_finite():
@@ -1422,7 +1728,7 @@ func _on_detected(t: Soldier) -> void:
 		# Zombie-Modus: das Skript entscheidet (OnAlarm), die KI greift nicht selbst ein
 		target = t
 		_script_alarm(AL_SEE, t.global_position)
-		if not (zombie_mode and hear_alarm_fix()):
+		if _r7() or not (zombie_mode and hear_alarm_fix()):
 			return
 		# AF1-Verteidiger (0.10.3): Modus 0x400 ist im Original ein KI-Modus mit eigener Leine min(Sicht/3; 25) m und
 		# Suchzeit 7–12 s (0x547BF0 [B]) – also mit Kampf/Suche. Skriptkommentar af1_09.scr Z. 79 zum Zombie-Aufruf:
@@ -1523,7 +1829,11 @@ func _on_heard(pos: Vector3, kind: StringName, source: Node) -> void:
 			# 0x5A5430 [B]: derselbe Reiz frischt den Alarmeintrag auf (Ort, timeGetTime) → Suchzeit neu [P], kein neuer
 			# Weg je Schuss (vorher alle 0,1–0,3 s neu geplant); neuer Weg nur bei deutlich anderem Ort oder ohne Ziel.
 			_state_time = 0.0
-			if investigate_pos.distance_to(pos) < 5.0 and has_move_target():
+			var near := investigate_pos.distance_to(pos) < 5.0
+			if near and _r6() and orig_fsm != null and orig_fsm.state == OrigCombatFsm.S_LOST:
+				orig_fsm.timer_ms = orig_fsm._rand_ms(OrigCombatFsm.LOST_MS)
+				return
+			if near and has_move_target() and not (_r6() and orig_fsm != null and orig_fsm.state == OrigCombatFsm.S_HOME):
 				return
 		investigate_pos = pos
 		set_state(State.SEARCH)
@@ -1634,7 +1944,7 @@ func _on_damaged(_amount: float, zone: StringName) -> void:
 	if a and is_instance_valid(a):
 		var same := a.team == soldier.team
 		_stimulus = AL_FRIENDLY if same else AL_HURT
-		if suspended and not script_control and arc1_on():
+		if suspended and (not script_control or _r7()) and arc1_on():
 			_suspended_stimulus(_stimulus, a.global_position)   # ARC-4
 			return
 		if script_control:
@@ -1643,7 +1953,7 @@ func _on_damaged(_amount: float, zone: StringName) -> void:
 			return
 		perception.awareness[a] = 1.0
 		perception.last_known[a] = a.global_position
-		if script_control and not zombie_mode and hit1_on() and _orig_rules():
+		if script_control and (not zombie_mode or _r7()) and hit1_on() and _orig_rules():
 			if not suspended or stimuli_registered:
 				target = a
 			return      # HIT1: nur Alarmart 0x40, nicht zusätzlich als Sichtung (AL_SEE)
@@ -1704,7 +2014,9 @@ func _on_any_death(s: Node, attacker: Node) -> void:
 		var d := distance_to((s as Soldier).global_position)
 		if d < perception.hear_range * 0.5 and not surrendered and not captured:
 			_stimulus = AL_DEATHCRY
-			if script_control:
+			if suspended:
+				_suspended_stimulus(AL_DEATHCRY, (s as Soldier).global_position)   # ARC-4: ruhend nur angemeldet
+			elif script_control:
 				_script_alarm(AL_DEATHCRY, (s as Soldier).global_position)
 			elif s.has_meta("_death_cry") and not suspended and not _unregistered() and not _script_deaf(AL_DEATHCRY) \
 					and state in [State.GUARD, State.PATROL]:
@@ -1800,23 +2112,38 @@ func is_armed() -> bool:
 	return false
 
 
+## Schusswaffe vorhanden (FLEE1): ein leeres Gewehr ist kein Fluchtgrund [P]; nur leere Werfer legt das Original weg [B 0x5480B2].
+func has_gun() -> bool:
+	if not _flee1():
+		return is_armed()
+	return soldier.weapons.any(func(w): return w and w.data.action not in [WeaponData.Action.MELEE, WeaponData.Action.THROWN] \
+		and (w.data.action != WeaponData.Action.ROCKET or w.total_ammo() > 0))
+
+
 func _check_surrender() -> void:
 	if soldier.team != Soldier.TEAM_AXIS or soldier.vehicle != null or soldier.mounted != null or Net.is_online:
 		return
-	if _surrender_delay >= 0.0:
+	if _surrender_delay >= 0.0 or (script_control and _r7()):      # R-7 [B]: Panikprüfung nur im Takt der Gegner-KI (0x5481D4)
 		return
 	# Original: Moral ändert sich nur über 0x5A64F0 (Alarmende +100, Abschuss +10, Beschuss −2, Treffer −15, Leiche gesehen
 	# bzw. Todesschrei gehört −5, s. _add_morale) [B]. Panik nur
 	# bei Moral < 20 ohne Flag 1 oder ohne Waffe (0x548610/0x54B730); in Panik mit gesehenem Feind: bewaffnet + Flag 2
 	# -> kämpfen, sonst nächster Feind < 15 m -> ergeben, sonst Flucht (_combat) [B 0x54B8F0]. Die früheren Annahmen
 	# (Anvisieren −70, Verwundung, Kameradentod) sind entfernt.
-	var panic := (morale < 20.0 and morale_initial < 90.0) or not is_armed()
-	if not panic:
+	if not _in_panic():
 		return
-	if is_armed() and morale_initial >= 75.0:
+	if has_gun() and morale_initial >= 75.0:
 		return     # Original: bewaffnet und standhaft -> kämpft weiter (Zustand 0x8000001)
+	if _flee1() and (_flee_running() or _flee_wait > 0.0):
+		return     # FLEE1 [B]: auf der Flucht und in der Wartezeit danach keine neue Entscheidung
 	var t := perception.best_target()
 	if t == null or t.team != Soldier.TEAM_ALLIED or distance_to(t.global_position) >= SURRENDER_DIST:
+		return
+	_begin_surrender(t)
+
+
+func _begin_surrender(t: Soldier) -> void:
+	if soldier.team != Soldier.TEAM_AXIS:
 		return
 	_captor = t
 	_surrender_delay = 0.3
@@ -1884,11 +2211,13 @@ func _end_surrender(attacker: Soldier) -> void:
 	if vm:
 		vm.paused = false
 	script_control = false
-	if attacker and is_armed():
+	if attacker and has_gun():
 		_on_detected(attacker)
 	elif attacker:
 		var away := soldier.global_position - attacker.global_position
 		away.y = 0.0
+		if _r6():
+			investigate_pos = soldier.global_position + away.normalized() * 30.0
 		set_state(State.SEARCH)
 		move_to(soldier.global_position + away.normalized() * 30.0, Soldier.MoveMode.RUN)
 
@@ -2013,6 +2342,77 @@ class CaptureAction extends Interactable:
 
 # --- Waffenstellungen / Bordwaffen ----------------------------------------------------
 
+## R-14 [B]: Wachaufgabe 0x548B00 – bei erkanntem Feind die nächste freie Stellung (≤ 10 m, im Postenradius) besetzen,
+## nicht im Modus aggressiv (0x54C9B2). true = unterwegs, der Kampfautomat ruht.
+var _post = null             ## OrigEmplacement, untypisiert (kann freigegeben werden)
+var _post_t := -1.0          ## Zeit in der Stellung, < 0 = noch unterwegs
+var _post_left := 0.0        ## Restzeit für den Anlauf
+var _post_cd := 0.0
+
+
+func _post_tick(delta: float) -> bool:
+	if _post == null:
+		_post_cd -= delta
+		if _post_cd > 0.0 or not _orig_rules() or not post2_on() or stationary or soldier.vehicle != null \
+				or (ai_mode == Mode.AGGRESSIVE and not zombie_mode):
+			return false
+		_post_cd = 1.0
+		_post = _find_post()
+		if _post == null:
+			return false
+		_post_t = -1.0
+		_post_left = 12.0
+	_post_left -= delta
+	if not is_instance_valid(_post) or _post_t >= 0.0 or _post_left <= 0.0 or not _post.can_ai_mount(soldier):
+		_post = null              # vergeben, unerreichbar oder per Skript verlassen
+		_post_cd = 60.0
+		stop_moving()
+		return false
+	cease_fire()
+	soldier.stance_request = Soldier.Stance.STAND
+	if distance_to(_post.gunner_spot()) < 2.0:
+		stop_moving()
+		_post_t = 0.0
+		_post.mount(soldier)
+	elif not has_move_target():
+		move_to(reachable_point(_post.gunner_spot()), Soldier.MoveMode.RUN)
+	return true
+
+
+## Auswahl 0x54E390/0x54E600: < 6 m: nächster Feind ≥ 12 m und jeder Feind < 30 m bestreichbar; 6–10 m: nächster Feind ≥ 30 m und
+## mindestens einer bestreichbar [B Werte]. „Bestreichbar“ = im Schwenkbereich mit freier Sichtlinie [P].
+func _find_post():
+	var foes: Array[Vector3] = []
+	for t in perception.awareness:
+		if is_instance_valid(t) and t.alive and perception.awareness[t] >= 1.0:
+			foes.append(perception.last_known.get(t, t.global_position))
+	if foes.is_empty():
+		return null
+	var near: float = foes.map(func(p): return distance_to(p)).min()
+	var best = null
+	var best_d := 10.0
+	for e in get_tree().get_nodes_in_group("emplacements"):
+		var spot: Vector3 = e.gunner_spot()
+		var d := distance_to(spot)
+		if d >= best_d or near < (12.0 if d < 6.0 else 30.0) or spot.distance_to(home_pos) > leash_radius() or not e.can_ai_mount(soldier):
+			continue
+		var must := foes.filter(func(p): return distance_to(p) < 30.0) if d < 6.0 else []
+		if not (must.all(_covers.bind(e)) if d < 6.0 else foes.any(_covers.bind(e))) or not reachable_point(spot).is_finite():
+			continue
+		best = e
+		best_d = d
+	return best
+
+
+func _covers(p: Vector3, e) -> bool:
+	var from: Vector3 = e.gunner_spot() + Vector3.UP * 1.3
+	var rel := wrapf(atan2(-(p.x - from.x), -(p.z - from.z)) - e._rest_angles().x, -PI, PI)
+	if rel < -deg_to_rad(e.lim["right"]) or rel > deg_to_rad(e.lim["left"]):
+		return false
+	var q := PhysicsRayQueryParameters3D.create(from, p + Vector3.UP * 1.2, 1, e.shot_exclusions())
+	return soldier.get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+
 ## Besetzte Stellung bzw. Waffensitz im Fahrzeug: nicht bewegen, sichtbare Feinde bekämpfen (Zombie-Modus: nur zielen)
 func _mounted_tick(delta: float) -> void:
 	_script_tick_stance_only()
@@ -2025,6 +2425,14 @@ func _mounted_tick(delta: float) -> void:
 	# SetAlarmType(1023, false) bis Signal 21) – kein Kampfeintritt
 	if t and _orig_rules() and afa_on() and (alarm_mask & AL_SEE) == 0 and state != State.COMBAT:
 		t = null
+	if _post != null and soldier.mounted == _post:
+		# Verlassen im Original offen; Regel der MP-Bots (BotBrain): 45 s ohne Feind, spätestens nach 120 s [E]
+		_post_t += delta
+		if (_post_t > 45.0 and t == null) or _post_t > 120.0:
+			_post.dismount()
+			_post = null
+			_post_cd = 60.0
+			return
 	if t and not script_control:
 		if state != State.COMBAT:
 			target = t
@@ -2043,26 +2451,22 @@ func _script_tick_stance_only() -> void:
 	_move_target = Vector3.INF
 
 
-## Waffenstellungen besetzt die Gegner-KI nur über das Originalskript (HUMAN_BoardVehicle(Stellung, 1, Sitz)): die
-## Gegner-KI von hd2.exe sucht keine Stellungen selbst (keine Typ-21-Abfrage im KI-Code 0x540000–0x55FFFF; Typ-21-
-## Prüfungen nur in 0x45B890 Schaden, 0x4B0920 Zielanzeige, 0x74A690) [P, re_notes_ai §3]. Die frühere Annahme
-## (Ausgangsposition ≤ 3 m neben einer Stellung → im Kampf besetzen) ist entfernt.
-
-
 func serialize() -> Dictionary:
-	return {"state": state, "alert": alert_level, "patrol_index": patrol_index, "morale": morale,
+	return {"state": state, "alert": alert_level, "patrol_index": patrol_index, "morale": morale, "panic": _panic,
 		"surrendered": surrendered, "captured": captured, "uniform_taken": uniform_taken}
 
 
 func deserialize(d: Dictionary) -> void:
 	alert_level = d.get("alert", 0.0)
 	morale = float(d.get("morale", morale))
+	_panic = bool(d.get("panic", false))
 	uniform_taken = bool(d.get("uniform_taken", false))
 	if bool(d.get("surrendered", false)) or bool(d.get("captured", false)):
 		surrender(null)
 		if bool(d.get("captured", false)):
 			captured = true
 			soldier.set_meta("captured", true)
+			soldier.set_meta("death_notified", true)      # OnDeath lief schon bei der Gefangennahme, zählt nicht noch einmal
 			for i in soldier.weapons.size():
 				if soldier.weapons[i] and soldier.weapons[i].data.action != WeaponData.Action.MELEE:
 					soldier.weapons[i] = null

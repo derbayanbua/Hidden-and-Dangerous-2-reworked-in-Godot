@@ -473,7 +473,8 @@ func update(delta: float, s, stance: int, speed: float, lean: float, basis: Basi
 	var wounded: bool = hp < float(s.get("max_health") if s.get("max_health") != null else 100.0) * 0.35
 	if speed > 0.25:
 		dir = _sector(local)
-		mode = _pick_mode(stance, dir, speed, wounded)
+		var guard: bool = s.get("guard_gait") == true and s.get("move_mode") == Soldier.MoveMode.WALK and has(move_clip(stance, dir, 4))
+		mode = 4 if guard else _pick_mode(stance, dir, speed, wounded)
 		var mc := move_clip(stance, dir, mode)
 		if has(mc):
 			state = "move"

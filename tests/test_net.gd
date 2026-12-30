@@ -82,7 +82,8 @@ func _run() -> void:
 		"Voice-Chat: Sprachpaket des Clients (μ-law 64 kbps) empfangen", "%d / %.2f" % [Net.voice.frames_received, Net.voice.last_level])
 	# Bewegung: an das Ereignis gekoppelt (Client läuft, bis er getroffen wird) statt fester Wartezeit
 	var p0 := puppet.global_position
-	var moved := func() -> bool: return is_instance_valid(puppet) and puppet.global_position.distance_to(p0) > 1.0
+	# 0,5 m: der Startplatz ist zufällig, bei CarWheel_2 steht der LKW gut 2 m voraus und der Client läuft schon vor p0 los
+	var moved := func() -> bool: return is_instance_valid(puppet) and puppet.global_position.distance_to(p0) > 0.5
 	check(await _wait(moved, 120.0), "Bewegung des Clients kommt an",
 		"%.1f m" % puppet.global_position.distance_to(p0))
 	# Netzfigur auf dem Server: Original-Trefferzonen an den Gelenken der Figur (humanzones.4ds, re_notes_weapons §10a)

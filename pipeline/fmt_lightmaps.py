@@ -10,7 +10,8 @@ Belegt aus den Daten (docs/status/b035.md):
 - 0xB110 bei Glow-Frames („LENS“): sechs Parameter (Kennung 0xB112..0xB117, je f32).
 
 Ausgabe: {"levels": {frame: {"1": mittlere Helligkeit 0..255, "2": ...}}, "groups": {name: [frames]},
-          "reparent": {frame: eltern}, "lens": {frame: [f32 x6]}}
+          "reparent": {frame: eltern}, "lens": {frame: [f32 x6]},
+          "frames": {frame: {parent, pos, rot, scale, world}}}  (Lage-Ergänzungen mit Weltlage, glTF-Achsen)
 Skriptstufe n (FRM_SetLightmap/SetGroupLightmap) = Satz n+1 [P aus den Skripten: 0 = Licht an, 1 = aus].
 
 Aufruf: python -I tools/fmt_lightmaps.py [MISSION ...]
@@ -80,7 +81,7 @@ def extract(mission):
     if d is None:
         return None
     hdr, objs = s2.parse(d)
-    levels, reparent, lens = {}, {}, {}
+    levels, reparent, lens, frames = {}, {}, {}, {}
     for o in objs:
         name = o.get("name") or ""
         if o.get("type", -1) != -1 or not name:
@@ -88,6 +89,12 @@ def extract(mission):
         par = o.get("parent") or ""
         if par and not par.lower().startswith("sector") and par.lower() != "primary sector":
             reparent[name] = par
+        # Lage-Ergänzung zu scene.4ds-Frames (0x0020/0x0022/0x002D lokal zum Eltern-Frame 0x4020, 0x002C Weltlage):
+        # das Original überschreibt damit die 4DS-Lage (ARCTIC2 p4sah16: Türzarge im 4DS um 180° verdreht, scene2
+        # stellt sie richtig). Nur mit Weltlage – die Laufzeit prüft Eltern × lokal gegen diese Weltlage.
+        if "pos" in o and "world_pos" in o:
+            frames[name] = {"parent": par, "pos": cm.cpos(o["pos"]), "rot": cm.crot_wxyz(o.get("rot", (1, 0, 0, 0))),
+                            "scale": list(o.get("scale", (1, 1, 1))), "world": cm.cpos(o["world_pos"])}
         ch = o["chunks"]
         if 0x40A0 in ch:
             s, e = ch[0x40A0]
@@ -114,16 +121,19 @@ def extract(mission):
                 groups[cur] = []
             elif t == 0x0110 and cur is not None:
                 groups[cur].append(s2.cstr(d, a, b2))
-    return {"mission": mission.upper(), "levels": levels, "groups": groups, "reparent": reparent, "lens": lens}
+    return {"mission": mission.upper(), "levels": levels, "groups": groups, "reparent": reparent, "lens": lens,
+            "frames": frames}
 
 
 def main(argv):
     missions = argv or sorted(dd for dd in os.listdir(cm.CACHE) if os.path.isfile(os.path.join(cm.CACHE, dd, "scene.glb")))
+    failed = 0
     for m in missions:
         try:
             r = extract(m)
         except Exception as ex:  # noqa: BLE001
             print("%s: Fehler %s" % (m, ex))
+            failed = 1
             continue
         if r is None:
             print("%s: keine scene2.bin" % m)
@@ -132,7 +142,8 @@ def main(argv):
             json.dump(r, f, indent=1)
         print("%s: %d Frames mit Stufen, %d Gruppen, %d Umhängungen, %d Lens" % (
             m, len(r["levels"]), len(r["groups"]), len(r["reparent"]), len(r["lens"])))
+    return failed
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    sys.exit(main(sys.argv[1:]))

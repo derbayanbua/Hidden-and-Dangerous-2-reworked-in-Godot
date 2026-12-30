@@ -1,10 +1,13 @@
 extends CanvasLayer
 ## Taktische Karte (Taste M) nach dem Original (gameinterface.4ds, Gruppe „tactical_map“: Knopfleiste, Marker;
 ## Texte 7300–7343, 7420–7449; docs/re_notes_hud.md §3):
-## - Draufsicht über dem aktiven Soldaten (orthografisch), Kamerastufen 1×–16× (TMcamera1x…16x, Mausrad)
-## - Spiel angehalten; Knopf „Echtzeit“ (realtime) lässt das Spiel bei offener Karte weiterlaufen
+## - Freie 3D-Kamera über dem Gelände: verschieben, drehen/neigen (Ziffernblock 4/6/8/2 wie Original T7444–7447 oder
+##   mittlere Maustaste), Kamerastufen 1×–16× (TMcamera1x…16x, Mausrad)
+## - Spiel läuft weiter (im Original kein Pausenaufruf beim Öffnen, 0x49F410 [P]); „Echtzeit“ bzw. PAUSE hält an
+## - Der aktive Soldat hört solange ebenfalls auf Befehle (Soldier.tactical_ai) und feuert von selbst nur bei Beschuss [D]
 ## - Linksklick auf Soldat: auswählen (Shift: mehrere); Linksklick ins Gelände: Wegpunkt an den Plan der
-##   ausgewählten Soldaten anhängen (mehrere Wegpunkte je Soldat); Klick auf einen Wegpunkt markiert ihn
+##   ausgewählten Soldaten anhängen (mehrere Wegpunkte je Soldat); Klick auf einen Wegpunkt markiert ihn;
+##   Klick auf einen bekannten Gegner: angreifen
 ## - Knopfleiste: NEU SAMMELN (regroup) · SIGNAL 1/2 (wait01/02: Wegpunkt wartet auf Signal) · Haltung STEHEN/
 ##   DUCKEN/LIEGEN · Gangart SPRINTEN/LAUFEN/GEHEN/LANGSAM · Stimmung AGGRESSIV/DEFENSIV/PASSIV · LÖSCHEN/ALLE LÖSCHEN
 ##   · Kamera-Stufe · Echtzeit · Optionen (Tastenhilfe). Haltung/Gangart/Stimmung gelten für neue Wegpunkte und für
@@ -21,6 +24,9 @@ extends CanvasLayer
 
 const ZOOMS := [200.0, 100.0, 50.0, 25.0, 12.5]       ## 1×, 2×, 4×, 8×, 16× (Bildhöhe in m)
 const ZOOM_ICONS := ["TMcamera1x", "TMcamera2x", "TMcamera4x", "TMcamera8x", "TMcamera16x"]
+const FOV := 45.0
+const PITCH_MIN := deg_to_rad(-89.0)
+const PITCH_MAX := deg_to_rad(-20.0)
 const STANCE_BTN := {"stay": 0, "kneel": 1, "lie": 2}   ## Soldier.Stance
 const GAITS := ["sprint", "run", "walk", "slow"]
 const MINDS := ["aggresive", "defensive", "passive"]
@@ -41,7 +47,7 @@ const BUTTONS := ["regroup", "wait01", "wait02", "stay", "kneel", "lie", "sprint
 var mission: Mission
 var is_open := false
 var selected: Array[Soldier] = []
-var realtime := false
+var realtime := true
 var plans := {}                   ## Soldier -> Array[Dictionary] Wegpunkte {pos, stance, gait, mind, signal}
 var waiting := {}                 ## Soldier -> Signalnummer, an der er gerade wartet
 var cur_stance := -1              ## -1 = Haltung des Anführers
@@ -53,6 +59,11 @@ var _overlay: Control
 var _bar: Control
 var _zoom_i := 2
 var _center := Vector3.ZERO
+var _yaw := 0.0
+var _pitch := deg_to_rad(-55.0)
+var _lead: Soldier                ## aktiver Soldat, solange er auf Befehle hört
+var _lead_roe := 0
+var _lead_stance := -1
 var _help: Label
 var _buttons := {}                ## Knopfname -> TextureButton
 var _hud_dir := ""
@@ -66,7 +77,7 @@ func setup(m: Mission) -> void:
 	layer = 15
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_cam = Camera3D.new()
-	_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	_cam.fov = FOV
 	_cam.far = 600.0
 	_cam.set_meta("b041_keep_far", true)   # B-041: Sichtweite setzt nur Spielkameras
 	m.add_child(_cam)
@@ -89,9 +100,10 @@ func setup(m: Mission) -> void:
 	_overlay.add_child(_bar)
 	_help = Label.new()
 	_help.name = "TacticalHelp"
-	_help.text = ("TAKTISCHE KARTE · LMT Soldat wählen / Wegpunkt setzen (mehrere je Soldat) · Shift mehrere · RMT Auswahl aufheben" +
-		" · Rad Kamera 1×–16× · WASD verschieben · %s folgen · %s halten · M schließen") % [
-		InputSetup.binding_text("order_follow"), InputSetup.binding_text("order_hold")]
+	_help.text = ("TAKTISCHE KARTE · LMT Soldat wählen / Wegpunkt setzen (mehrere je Soldat) / Gegner angreifen · Shift mehrere" +
+		" · RMT Auswahl aufheben · MMT drehen und neigen · Rad Kamera 1×–16× · WASD verschieben · %s anhalten/weiter" +
+		" · %s folgen · %s halten · %s schließen") % [InputSetup.binding_text("pause_game"),
+		InputSetup.binding_text("order_follow"), InputSetup.binding_text("order_hold"), InputSetup.binding_text("tactical_map")]
 	_help.add_theme_font_size_override("font_size", 14)
 	_help.add_theme_color_override("font_color", Color(0.95, 0.9, 0.7))
 	_help.add_theme_color_override("font_shadow_color", Color(0, 0, 0))
@@ -249,8 +261,7 @@ func press_button(nm: String) -> void:
 	match nm:
 		"regroup":
 			for s in _targets():
-				clear_plan(s)
-				mission.squad.order_one(s, SquadBrain.Order.FOLLOW)
+				_give(s, SquadBrain.Order.FOLLOW)
 			Events.say(SAS.text(7420, "NEU SAMMELN"), 2.0)
 		"wait01", "wait02":
 			var n: int = 1 if nm == "wait01" else 2
@@ -265,6 +276,10 @@ func press_button(nm: String) -> void:
 			cur_stance = -1 if cur_stance == int(STANCE_BTN[nm]) else int(STANCE_BTN[nm])
 			if not wp.is_empty():
 				wp["stance"] = cur_stance
+			else:
+				for s in selected:
+					if not plans.has(s) and mission.squad.brain_of(s):
+						mission.squad.brain_of(s).stance_override = _stance_of(s, cur_stance)
 		"sprint", "run", "walk", "slow":
 			cur_gait = nm
 			if not wp.is_empty():
@@ -273,6 +288,10 @@ func press_button(nm: String) -> void:
 			cur_mind = "" if cur_mind == nm else nm
 			if not wp.is_empty():
 				wp["mind"] = cur_mind
+			else:
+				for s in selected:
+					if not plans.has(s):
+						_set_mind(mission.squad.brain_of(s), cur_mind)
 		"delete":
 			if not wp.is_empty():
 				_delete_wp(sel_wp[0], int(sel_wp[1]))
@@ -321,6 +340,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		close()
 		get_viewport().set_input_as_handled()
 		return
+	if event.is_action_pressed("pause_game"):
+		press_button("realtime")
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventMouseMotion:
+		if event.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
+			turn(-event.relative.x * 0.005, -event.relative.y * 0.005)
+			get_viewport().set_input_as_handled()
+		return
 	if event is InputEventMouseButton and event.pressed:
 		match event.button_index:
 			MOUSE_BUTTON_WHEEL_UP:
@@ -344,13 +372,21 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 ## B-015: Original-Tasten des Taktik-Modus (Options.bin „profile“, Texte 7420–7449) → Knöpfe der Leiste bzw. Kamera.
-## Drehen/Neigen (7443–7447) entfällt: die Karte ist eine genordete Draufsicht (docs/status/backlog_b015.md).
 const TAC_BUTTONS := {"tac_regroup": "regroup", "tac_signal_1": "wait01", "tac_signal_2": "wait02", "tac_stand": "stay",
 	"tac_crouch": "kneel", "tac_prone": "lie", "tac_sprint": "sprint", "tac_run": "run", "tac_walk": "walk",
 	"tac_slow": "slow", "tac_passive": "passive", "tac_defensive": "defensive", "tac_aggressive": "aggresive",
 	"tac_delete": "delete", "tac_delete_all": "deleteall", "tac_options": "options", "tac_camera_move": "TMcamera"}
 const TAC_PAN := {"tac_cam_forward": Vector3(0, 0, -1), "tac_cam_backward": Vector3(0, 0, 1),
 	"tac_cam_left": Vector3(-1, 0, 0), "tac_cam_right": Vector3(1, 0, 0)}
+## (Drehung, Neigung) in rad/s
+const TAC_TURN := {"tac_turn_left": Vector2(1.5, 0), "tac_turn_right": Vector2(-1.5, 0),
+	"tac_turn_up": Vector2(0, 1), "tac_turn_down": Vector2(0, -1)}
+
+
+func turn(dyaw: float, dpitch: float) -> void:
+	_yaw = wrapf(_yaw + dyaw, -PI, PI)
+	_pitch = clampf(_pitch + dpitch, PITCH_MIN, PITCH_MAX)
+	_update_camera()
 
 
 func tac_key(event: InputEvent) -> bool:
@@ -376,7 +412,10 @@ func open() -> void:
 	if locked:
 		return
 	is_open = true
-	_center = mission.controller.active.global_position if mission.controller.active else Vector3.ZERO
+	_center = Vector3.ZERO
+	if mission.controller.active:
+		_center = mission.controller.active.global_position
+		_yaw = mission.controller.active.look_yaw
 	_update_camera()
 	if _cam.environment == null and mission.env:
 		# Kartenansicht ohne Dunst/Nebel, etwas heller und kontrastreicher
@@ -393,11 +432,47 @@ func open() -> void:
 	mission.hud.visible = false
 	_input_was = mission.controller.input_enabled
 	mission.controller.input_enabled = false
+	_take_leader()
 	get_tree().paused = not realtime
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
+## Aktiven Soldaten auf Befehle hören lassen. Im Fahrzeug und an Waffenstellungen bleibt er, wo er ist.
+func _take_leader() -> void:
+	var s := mission.squad.leader()
+	var b := mission.squad.brain_of(s) if s else null
+	if b == null or not s.alive or s.vehicle != null or is_instance_valid(s.mounted):
+		return
+	_lead = s
+	_lead_roe = b.roe
+	_lead_stance = s.stance
+	s.tactical_ai = true
+	b.set_order(SquadBrain.Order.HOLD)
+	b.roe = SquadBrain.ROE.HOLD_FIRE
+	b.stance_override = _lead_stance
+	mission.rig._apply_head_visibility()      # 1. Person: Figur in der Karte zeigen
+
+
+func _return_leader() -> void:
+	var s := _lead
+	_lead = null
+	if not is_instance_valid(s):
+		return
+	clear_plan(s)
+	selected.erase(s)
+	s.tactical_ai = false
+	var b := mission.squad.brain_of(s)
+	if b:
+		b.clear_tasks()
+		b.set_order(SquadBrain.Order.HOLD)
+		b.roe = _lead_roe
+		b.cease_fire()
+	s.move_input = Vector3.ZERO
+	mission.rig._apply_head_visibility()
+
+
 func close() -> void:
+	_return_leader()
 	is_open = false
 	_overlay.visible = false
 	mission.hud.visible = true
@@ -409,9 +484,8 @@ func close() -> void:
 
 
 func _update_camera() -> void:
-	_cam.size = ZOOMS[_zoom_i]
-	_cam.global_position = _center + Vector3(0, 250, 0)
-	_cam.global_rotation = Vector3(-PI * 0.5, 0, 0)   # Norden oben
+	var b := Basis.from_euler(Vector3(_pitch, _yaw, 0.0))
+	_cam.global_transform = Transform3D(b, _center + b.z * (ZOOMS[_zoom_i] * 0.5 / tan(deg_to_rad(FOV) * 0.5)))
 	_overlay.queue_redraw()
 
 
@@ -428,10 +502,34 @@ func _process(delta: float) -> void:
 	for a: String in TAC_PAN:
 		if Input.is_action_pressed(a):
 			pan += TAC_PAN[a]
+	for a: String in TAC_TURN:
+		if Input.is_action_pressed(a):
+			turn(TAC_TURN[a].x * delta, TAC_TURN[a].y * delta)
 	if pan != Vector3.ZERO:
-		_center += pan.normalized() * ZOOMS[_zoom_i] * delta
+		_center += pan.normalized().rotated(Vector3.UP, _yaw) * ZOOMS[_zoom_i] * delta
+		var q := PhysicsRayQueryParameters3D.create(_center + Vector3.UP * 30.0, _center + Vector3.DOWN * 100.0, 1)
+		var hit := mission.get_world_3d().direct_space_state.intersect_ray(q)
+		if not hit.is_empty():
+			_center.y = lerpf(_center.y, hit.position.y, 1.0 - exp(-4.0 * delta))   # Geländehöhe weich folgen
 		_update_camera()
 	_overlay.queue_redraw()
+
+
+const OFF := Vector2(-9999, -9999)      ## hinter der Kamera
+
+
+func _sp(p: Vector3) -> Vector2:
+	return OFF if _cam.is_position_behind(p) else _cam.unproject_position(p)
+
+
+## Blickrichtung eines Soldaten im Bild
+func _dir(s: Soldier) -> Vector2:
+	return (_sp(s.global_position + s.forward()) - _sp(s.global_position)).normalized()
+
+
+func _dash(a: Vector2, b: Vector2, col: Color) -> void:
+	if a != OFF and b != OFF:
+		_overlay.draw_dashed_line(a, b, col, 1.5, 6.0)
 
 
 ## Bodenpunkt unter einer Bildschirmposition.
@@ -450,7 +548,7 @@ func _click(screen: Vector2, additive: bool) -> void:
 	for m in mission.squad.members:
 		if not m.alive:
 			continue
-		var d := _cam.unproject_position(m.global_position).distance_to(screen)
+		var d := _sp(m.global_position).distance_to(screen)
 		if d < best:
 			best = d
 			hit = m
@@ -458,7 +556,7 @@ func _click(screen: Vector2, additive: bool) -> void:
 		sel_wp = []
 		if not additive:
 			selected.clear()
-		if hit == mission.squad.leader():
+		if hit == mission.squad.leader() and not hit.tactical_ai:
 			Events.say("%s wird direkt gesteuert." % hit.soldier_name, 2.0)
 		elif selected.has(hit):
 			selected.erase(hit)
@@ -469,7 +567,7 @@ func _click(screen: Vector2, additive: bool) -> void:
 	for s in plans:
 		var p: Array = plans[s]
 		for i in p.size():
-			if _cam.unproject_position(p[i]["pos"]).distance_to(screen) < 9.0:
+			if _sp(p[i]["pos"]).distance_to(screen) < 9.0:
 				sel_wp = [s, i]
 				cur_stance = int(p[i].get("stance", -1))
 				cur_gait = String(p[i].get("gait", "run"))
@@ -477,6 +575,12 @@ func _click(screen: Vector2, additive: bool) -> void:
 				return
 	if selected.is_empty():
 		return
+	for e in known_enemies():
+		if e.team == Soldier.TEAM_AXIS and _sp(e.global_position).distance_to(screen) < 14.0:
+			for s in selected:
+				attack(s, e)
+			Events.say("Angriff: %d Soldat(en)" % selected.size(), 2.0)
+			return
 	var pos := ground_at(screen)
 	if not pos.is_finite():
 		return
@@ -490,18 +594,34 @@ func _click(screen: Vector2, additive: bool) -> void:
 
 
 func _order(o: int) -> void:
-	var targets := _targets()
-	for s in targets:
-		clear_plan(s)
-		mission.squad.order_one(s, o)
+	for s in _targets():
+		_give(s, o)
 	Events.say("Befehl: %s" % SquadBrain.ORDER_NAMES[o], 2.0)
+
+
+func _give(s: Soldier, o: int) -> void:
+	if o == SquadBrain.Order.FOLLOW and s == mission.squad.leader():
+		return                             # der Anführer folgt niemandem
+	clear_plan(s)
+	mission.squad.order_one(s, o)
+
+
+## Angriff auf einen Gegner: Aufgabe „Töten“ des Befehlsmenüs
+func attack(s: Soldier, e: Soldier) -> void:
+	var b := mission.squad.brain_of(s)
+	if b == null or not s.alive or (s.is_player_controlled and not s.tactical_ai):
+		return
+	_give(s, SquadBrain.Order.HOLD)
+	b.clear_tasks()
+	b.action_target = e
+	b.action_kind = "kill"
 
 
 # --- Pläne (mehrere Wegpunkte je Soldat) -------------------------------------------------------------
 
 ## Wegpunkt mit den aktuellen Einstellungen anhängen; der erste wird sofort als Bewegungsbefehl ausgegeben.
 func add_waypoint(s: Soldier, pos: Vector3, signal_n := 0) -> void:
-	if s == null or not s.alive or s == mission.squad.leader():
+	if s == null or not s.alive or (s == mission.squad.leader() and not s.tactical_ai):
 		return
 	if not plans.has(s):
 		plans[s] = []
@@ -516,8 +636,25 @@ func clear_plan(s: Soldier) -> void:
 	waiting.erase(s)
 	var b := mission.squad.brain_of(s)
 	if b:
-		b.stance_override = -1
+		b.stance_override = _stance_of(s, -1)
 		b.quiet = false
+
+
+## -1 = Haltung des Anführers; der Anführer selbst behält die Haltung vom Öffnen der Karte
+func _stance_of(s: Soldier, st: int) -> int:
+	return _lead_stance if st < 0 and s == _lead else st
+
+
+func _set_mind(b: SquadBrain, mind: String) -> void:
+	if b == null:
+		return
+	match mind:
+		"aggresive":
+			b.roe = SquadBrain.ROE.FIRE_AT_WILL
+		"defensive":
+			b.roe = SquadBrain.ROE.ON_MY_LEAD
+		"passive":
+			b.roe = SquadBrain.ROE.HOLD_FIRE
 
 
 func _delete_wp(s: Soldier, i: int) -> void:
@@ -552,14 +689,8 @@ func _issue(s: Soldier) -> void:
 	var b := mission.squad.brain_of(s)
 	if b == null:
 		return
-	b.stance_override = int(wp.get("stance", -1))
-	match String(wp.get("mind", "")):
-		"aggresive":
-			b.roe = SquadBrain.ROE.FIRE_AT_WILL
-		"defensive":
-			b.roe = SquadBrain.ROE.ON_MY_LEAD
-		"passive":
-			b.roe = SquadBrain.ROE.HOLD_FIRE
+	b.stance_override = _stance_of(s, int(wp.get("stance", -1)))
+	_set_mind(b, String(wp.get("mind", "")))
 	if leise:
 		b.quiet = true
 		b.move_to(wp["pos"], Soldier.MoveMode.SNEAK)
@@ -593,13 +724,16 @@ func _advance(s: Soldier) -> void:
 func _physics_process(_delta: float) -> void:
 	if mission == null or get_tree().paused:
 		return
+	if is_open and _lead != null and (not is_instance_valid(_lead) or not _lead.alive or _lead != mission.squad.leader()):
+		_return_leader()                       # gefallen: der Nachrücker hört ebenfalls auf Befehle
+		_take_leader()
 	for s in plans.keys():
 		if not is_instance_valid(s) or not s.alive:
 			plans.erase(s)
 			waiting.erase(s)
 			continue
 		var b := mission.squad.brain_of(s)
-		if b == null or s == mission.squad.leader():
+		if b == null or (s == mission.squad.leader() and not s.tactical_ai):
 			continue
 		if not b.plan or b.order != SquadBrain.Order.MOVE:
 			# Befehl aufgehoben (Befehlsmenü, Folgen, Halten …): Plan verwerfen
@@ -654,30 +788,29 @@ func _draw_overlay() -> void:
 	if mission.extraction_pos.is_finite() and mission.extraction_pos != Vector3.ZERO:
 		goals.append([mission.extraction_pos, "Abholpunkt", false])
 	for mk in goals:
-		var sp := _cam.unproject_position(mk[0])
+		var sp := _sp(mk[0])
 		var col := Color(0.6, 0.9, 0.5) if mk[2] else Color(1.0, 0.85, 0.3)
 		_marker(sp, "objective", col, 9.0)
 		_overlay.draw_string(font, sp + Vector2(11, 5), mk[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
 	# Gegner (nur bekannte) bzw. Zivilisten/NPC
 	for e in known_enemies():
-		var sp := _cam.unproject_position(e.global_position)
+		var sp := _sp(e.global_position)
 		_marker(sp, "civil" if e.team != Soldier.TEAM_AXIS else "enemy", Color(0.9, 0.2, 0.15))
-		var f := e.forward()
-		_overlay.draw_line(sp, sp + Vector2(f.x, f.z) * 14.0, Color(0.9, 0.2, 0.15), 2.0)
+		_overlay.draw_line(sp, sp + _dir(e) * 14.0, Color(0.9, 0.2, 0.15), 2.0)
 	# 0.11.7: schießende Gegner (gehört/gesehen, ohne Schalldämpfer), SHOT_TTL s ausblendend
 	for e in marks.shots:
-		MapMarks.draw_shot(_overlay, _cam.unproject_position(e["pos"]), e, 1.3)
+		MapMarks.draw_shot(_overlay, _sp(e["pos"]), e, 1.3)
 	# Pläne: Wegpunktketten
 	for s in plans:
 		if not is_instance_valid(s):
 			continue
 		var p: Array = plans[s]
-		var prev := _cam.unproject_position(s.global_position)
+		var prev := _sp(s.global_position)
 		for i in p.size():
 			var wp: Dictionary = p[i]
-			var sp := _cam.unproject_position(wp["pos"])
+			var sp := _sp(wp["pos"])
 			var col: Color = Color(1.0, 0.6, 0.2) if waiting.has(s) and i == 0 else Color(0.55, 0.85, 1.0)
-			_overlay.draw_dashed_line(prev, sp, col, 1.5, 6.0)
+			_dash(prev, sp, col)
 			_overlay.draw_circle(sp, 4.0, col)
 			if sel_wp.size() == 2 and sel_wp[0] == s and int(sel_wp[1]) == i:
 				_overlay.draw_arc(sp, 8.0, 0, TAU, 16, Color.WHITE, 2.0)
@@ -694,7 +827,7 @@ func _draw_overlay() -> void:
 	# Trupp (x_we, aktiver Soldat x_wesel)
 	for i in mission.squad.members.size():
 		var s := mission.squad.members[i]
-		var sp := _cam.unproject_position(s.global_position)
+		var sp := _sp(s.global_position)
 		if not s.alive:
 			_overlay.draw_string(font, sp, "✝", HORIZONTAL_ALIGNMENT_CENTER, -1, 16, Color(0.6, 0.6, 0.6))
 			continue
@@ -704,17 +837,16 @@ func _draw_overlay() -> void:
 		_marker(sp, "allied_active" if s == mission.squad.leader() else "allied", col, 8.0)
 		if selected.has(s):
 			_overlay.draw_arc(sp, 13.0, 0, TAU, 24, Color.WHITE, 2.0)
-		var f := s.forward()
 		if s == mission.squad.leader():
-			MapMarks.draw_self(_overlay, sp, MapMarks.dir2(f), col, 1.4)   # 0.11.7: eigene Lage + Blickrichtung wie MP-Karten
+			MapMarks.draw_self(_overlay, sp, _dir(s), col, 1.4)   # 0.11.7: eigene Lage + Blickrichtung wie MP-Karten
 		else:
-			_overlay.draw_line(sp, sp + Vector2(f.x, f.z) * 16.0, col, 2.0)
+			_overlay.draw_line(sp, sp + _dir(s) * 16.0, col, 2.0)
 		_overlay.draw_string(font, sp + Vector2(9, -8), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
 		var b := mission.squad.brain_of(s)
 		if b and s != mission.squad.leader() and b.order != SquadBrain.Order.FOLLOW and not plans.has(s):
-			var tp := _cam.unproject_position(b.hold_pos)
-			_overlay.draw_dashed_line(sp, tp, col, 1.5, 6.0)
+			var tp := _sp(b.hold_pos)
+			_dash(sp, tp, col)
 			_overlay.draw_circle(tp, 3.0, col)
 	var info_y: float = (_help.position.y + _help.get_combined_minimum_size().y + 20.0) if _help.visible else 30.0
 	_overlay.draw_string(font, Vector2(16, info_y), "Kamera %s · %d m Bildhöhe%s" % [["1×", "2×", "4×", "8×", "16×"][_zoom_i],
-		int(ZOOMS[_zoom_i]), " · ECHTZEIT" if realtime else ""], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.95, 0.9, 0.7))
+		int(ZOOMS[_zoom_i]), " · ECHTZEIT" if realtime else " · ANGEHALTEN"], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.95, 0.9, 0.7))

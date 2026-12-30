@@ -36,7 +36,7 @@ func _run() -> void:
 		var eb := s.get_node_or_null("EnemyBrain") as EnemyBrain
 		if eb == null or eb.suspended:
 			continue
-		if defender == null and not eb.script_control and not eb.stationary and eb.state == EnemyBrain.State.GUARD:
+		if defender == null and not eb.zombie_mode and not eb.stationary and eb.state == EnemyBrain.State.GUARD:
 			defender = eb
 		if zombie == null and eb.script_control and eb.zombie_mode:
 			zombie = eb

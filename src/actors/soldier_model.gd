@@ -368,14 +368,33 @@ func update_anim(delta: float, stance: int, speed: float, aim_pitch: float, aimi
 	elif stance == 2:
 		target = Vector3(0, 0, 1)
 	_stance_blend = _stance_blend.lerp(target, clampf(delta * 6.0, 0.0, 1.0))
+	if _stance_blend.is_equal_approx(target):
+		_stance_blend = target
 	var sb := _stance_blend
 	_lean = lerpf(_lean, lean, clampf(delta * 8.0, 0.0, 1.0))
+	if is_equal_approx(_lean, lean):
+		_lean = lean
 
 	var stride := 1.4 if stance != 2 else 0.6
 	_phase = fmod(_phase + delta * speed / stride * TAU, TAU)
 	var amp := clampf(speed / 3.0, 0.0, 1.0) * 0.7
 	var swing := sin(_phase) * amp
+	_anim_stance = stance
+	# perf_gross: Soldier staffelt den Aufruf bei fernen KI-Figuren → aufgelaufene Zeit statt fester Physik-dt
+	_anim_dt = delta if delta > 0.0 else get_physics_process_delta_time()
+	var pose := [sb, swing, amp, aim_pitch, aiming, _lean]
+	if pose != _puppet_pose:
+		_puppet_pose = pose
+		_pose_puppet(sb, swing, amp, aim_pitch, aiming)
+	_update_orig(speed)
+	_update_hold(delta, speed, aim_pitch, aiming)
 
+
+var _puppet_pose := []       ## zuletzt gestellte Haltung; unverändert = Knoten nicht anfassen
+
+
+## Gliederpuppe stellen (Augenhöhe, Waffensockel; sichtbar nur ohne Original-Figur).
+func _pose_puppet(sb: Vector3, swing: float, amp: float, aim_pitch: float, aiming: bool) -> void:
 	# Becken-Höhe und Ganzkörper-Neigung (Liegen)
 	pelvis.position.y = 0.95 * sb.x + 0.55 * sb.y + 0.16 * sb.z
 	pelvis.position.z = 0.0 * sb.x + 0.05 * sb.y + 0.45 * sb.z
@@ -402,11 +421,6 @@ func update_anim(delta: float, stance: int, speed: float, aim_pitch: float, aimi
 	arm_l.rotation = Vector3(hold + 0.15, 0.0, 0.55)
 	weapon_socket.rotation.x = 0.0 if aiming else 0.25
 	weapon_socket.position = Vector3(0.12 if aiming else 0.16, 0.38 if aiming else 0.3, -0.32)
-	_anim_stance = stance
-	# perf_gross: Soldier staffelt den Aufruf bei fernen KI-Figuren → aufgelaufene Zeit statt fester Physik-dt
-	_anim_dt = delta if delta > 0.0 else get_physics_process_delta_time()
-	_update_orig(speed)
-	_update_hold(delta, speed, aim_pitch, aiming)
 
 
 ## Original-Figur (skinned glTF mit Animationen idle/walk/run/sprint/death) statt der
@@ -1019,7 +1033,8 @@ func _update_hold(delta: float, speed: float, aim_pitch: float, aiming: bool) ->
 	# solange beide Hände gebraucht werden (Leiter, Schwimmen) bzw. die Hände erhoben sind (Ergeben/Gefangener)
 	var bstate: String = body.state if body else ""
 	var swim := is_instance_valid(_soldier) and bool(_soldier.get("swimming"))
-	var hide_w := (body != null and body.weapon_hidden()) or swim
+	var slung := is_instance_valid(_soldier) and bool(_soldier.get("weapon_slung"))
+	var hide_w := (body != null and body.weapon_hidden()) or swim or slung
 	if is_instance_valid(_weapon_mesh):
 		_weapon_mesh.visible = _weapon_visible and not hide_w and not is_instance_valid(_prop)
 	if is_instance_valid(_back_vis):
@@ -1071,7 +1086,7 @@ func _update_hold(delta: float, speed: float, aim_pitch: float, aiming: bool) ->
 	_fire_left = maxf(_fire_left - delta, 0.0)
 	var firing := _fire_left > 0.0 and _fire_clip != ""
 	var holding_prop := is_instance_valid(_prop)
-	if (holding_prop or (_weapon_data != null and is_instance_valid(_weapon_mesh))) and not _dead:
+	if (holding_prop or (_weapon_data != null and is_instance_valid(_weapon_mesh) and not slung)) and not _dead:
 		var st := 0
 		if _stance_blend.z > 0.5:
 			st = 2
@@ -1095,7 +1110,9 @@ func _update_hold(delta: float, speed: float, aim_pitch: float, aiming: bool) ->
 	var roll_to: float = PI if hset == "bazooka" and aim_on else 0.0
 	_roll = move_toward(_roll, roll_to, delta * PI * 5.0)
 	if is_instance_valid(_weapon_mesh) and _weapon_mesh.get_parent() == _hand:
-		_weapon_mesh.transform = OrigWeapons.hand_transform() * Transform3D(Basis(Vector3(0, 0, 1), _roll), Vector3.ZERO)
+		var wt := OrigWeapons.hand_transform() * Transform3D(Basis(Vector3(0, 0, 1), _roll), Vector3.ZERO)
+		if _weapon_mesh.transform != wt:
+			_weapon_mesh.transform = wt
 	_update_ik(delta, not _dead, hset)
 	if _aim_mod == null:
 		return
@@ -1109,7 +1126,8 @@ func _update_hold(delta: float, speed: float, aim_pitch: float, aiming: bool) ->
 		_fig_yaw = clampf(_fig_yaw + _aim_mod.yaw_error * k, -1.3, 1.3)
 	else:
 		_fig_yaw = lerp_angle(_fig_yaw, 0.0, k)
-	orig_figure.rotation.y = _fig_yaw
+	if absf(orig_figure.rotation.y - _fig_yaw) > 1e-5:
+		orig_figure.rotation.y = _fig_yaw
 
 
 ## Linke-Hand-IK: bei Zweihandwaffen (MP, Gewehr, MG, Raketenwerfer) in Ruhe-, Anschlag- und Feuerhaltung;

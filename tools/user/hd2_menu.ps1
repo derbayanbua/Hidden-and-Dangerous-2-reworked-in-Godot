@@ -429,7 +429,10 @@ function Mission-Steps([string]$m) {
     @{ S = "fmt_vehicle_dm.py"; A = @($m) },
     @{ S = "fmt_klz.py"; A = @($m) },
     @{ S = "fmt_meshplayer.py"; A = @($m) },
-    @{ S = "fmt_mp_screens.py"; A = @($m) })
+    @{ S = "fmt_mp_screens.py"; A = @($m) },
+    @{ S = "fmt_glows.py"; A = @($m) },
+    @{ S = "fmt_lightmaps.py"; A = @($m) },
+    @{ S = "fmt_fauna.py"; A = @($m) })   # nach fmt_interactive.py
   if ($m -eq "AFRICA6") { $s += @{ S = "fmt_ju88.py"; A = @() } }
   return $s
 }
@@ -447,6 +450,9 @@ function General-Steps {
     @{ K = "dabing"; T = (L "Gesichtsdaten der Sprache" "Lip-sync face data"); S = "fmt_dabing.py"; A = @() },   # B-052
     @{ K = "characters_morph"; T = (L "Alle Figuren mit Gesichtsanimation" "All characters with facial animation"); S = "export_characters.py"; A = @("--all") },   # B-052, nach den Missionen
     @{ K = "blood"; T = (L "Bluttexturen" "Blood textures"); S = "fmt_blood.py"; A = @($Cfg.Orig, $c) },
+    @{ K = "particles"; T = (L "Partikeleffekte" "Particle effects"); S = "fmt_particles.py"; A = @() },
+    @{ K = "heads"; T = (L "Helme und Mützen" "Helmets and caps"); S = "export_head_items.py"; A = @() },
+    @{ K = "faces"; T = (L "Gesichter der Skriptfiguren" "Faces of scripted characters"); S = "fmt_faces.py"; A = @() },   # nach den Missionen
     @{ K = "humanzones"; T = (L "Trefferzonen" "Hit zones"); S = "fmt_humanzones.py"; A = @() },
     @{ K = "gamedata"; T = (L "Missionsdatenbank" "Mission database"); S = "fmt_gamedata.py"; A = @() },
     @{ K = "roster"; T = (L "Soldaten und Ausrüstung" "Soldiers and equipment"); S = "fmt_roster.py"; A = @() },
@@ -479,13 +485,16 @@ function Action-Export {
   New-Item -ItemType Directory -Force $Cfg.Ziel, $LogDir | Out-Null
   $script:ExportLog = Join-Path $LogDir ("export_{0}.log" -f (Get-Date -Format "yyyyMMdd_HHmmss"))
   $script:State = New-Object 'System.Collections.Generic.HashSet[string]'
-  if ((Test-Path (State-File)) -and -not $Neu) { Get-Content (State-File) -Encoding UTF8 | ForEach-Object { [void]$script:State.Add($_) } }
-  elseif ($Neu) { Remove-Item (State-File) -ErrorAction SilentlyContinue }
   $env:DH2_ORIG = $Cfg.Orig
   $env:DH2_CACHE = $Cfg.Ziel
   $env:DH2_WAV_TABLES = Join-Path $Werkzeuge "wav_tables.json"
   $env:PYTHONIOENCODING = "utf-8"
   $env:PYTHONUTF8 = "1"        # O-024: Pfade mit Umlauten/Leerzeichen
+  # Schritte, deren Konverter sich seit dem letzten Export geändert haben, gelten nicht mehr als erledigt
+  $gueltig = @(& $script:Py -I (Join-Path $Pipeline "cache_stand.py") status $(if ($Neu) { "neu" }))
+  if ($LASTEXITCODE -ne 0) { Err (L "Export-Status konnte nicht gelesen werden (cache_stand.py)." "Export status could not be read (cache_stand.py)."); return }
+  $gueltig | ForEach-Object { [void]$script:State.Add($_) }
+  if (-not $Probelauf) { $gueltig | Set-Content -Encoding UTF8 (State-File) }
   Say (L "  Quelle (nur lesen): $($Cfg.Orig)" "  Source (read-only): $($Cfg.Orig)")
   Say (L "  Ziel:               $($Cfg.Ziel)" "  Target:             $($Cfg.Ziel)")
   Say (L "  Protokoll:          $script:ExportLog" "  Log:                $script:ExportLog")
@@ -545,6 +554,9 @@ function Action-Export {
     $fehler | ForEach-Object { Say "     - $_" Yellow }
     Say (L "  Ein erneuter Start wiederholt nur die fehlgeschlagenen Schritte." "  Running again repeats only the failed steps.")
   } else { Ok (L "Export abgeschlossen ($dauer min)." "Export finished ($dauer min).") }
+  # Stand für den Hinweis beim Spielstart: gilt nur nach einem vollständigen, fehlerfreien Export
+  $voll = -not $fehler.Count -and -not $Missionen.Count -and -not $Schritte.Count
+  [void](Run-Py "Stand" "cache_stand.py" @("fertig", $(if ($voll) { "voll" })))
   Log "Export beendet, Fehler: $($fehler.Count)"
 }
 
@@ -723,6 +735,7 @@ function Action-Status {
   $c = $Cfg.Ziel
   Say (L "  Spieldaten: $c" "  Game data: $c")
   if (-not (Test-Path $c)) { Warn (L "Noch nicht exportiert (Menüpunkt 3)." "Not exported yet (menu item 3)."); return }
+  if ($py) { $env:DH2_CACHE = $c; Say "$(L "  Letzter Export (Stand/benötigt):" "  Last export (level/required):") $(& $py -I (Join-Path $Pipeline "cache_stand.py"))" }
   $camp = @($CAMPAIGN | Where-Object { Test-Path (Join-Path $c "$($_.ToLower())\scene.glb") })
   $mpd = @($MULTI | Where-Object { Test-Path (Join-Path $c "$($_.ToLower())\scene.glb") })
   $line = { param($name, $ok, $info) if ($ok) { Ok ("{0,-22} {1}" -f $name, $info) } else { Warn ("{0,-22} {1}" -f $name, $info) } }

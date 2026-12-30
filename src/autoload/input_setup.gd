@@ -126,6 +126,10 @@ var ACTIONS := {
 	"tac_cam_down": ["Taktik: Kamera nach unten (näher)", KEY_PAGEDOWN],
 	"tac_zoom_in": ["Taktik: Heranzoomen", KEY_KP_ADD],
 	"tac_zoom_out": ["Taktik: Wegzoomen", KEY_KP_SUBTRACT],
+	"tac_turn_left": ["Taktik: Linksdrehung", KEY_KP_4],
+	"tac_turn_right": ["Taktik: Rechtsdrehung", KEY_KP_6],
+	"tac_turn_up": ["Taktik: Nach oben drehen", KEY_KP_8],
+	"tac_turn_down": ["Taktik: Nach unten drehen", KEY_KP_2],
 }
 
 ## Aktionen, die nur bei offener taktischer Karte gelten (eigener Kontext wie Original-Kontext 3): Tasten dürfen sich

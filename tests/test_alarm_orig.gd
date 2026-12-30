@@ -32,6 +32,8 @@ func _prep(s: Soldier, p: Vector3, hear: float) -> EnemyBrain:
 	b.home_pos = s.global_position
 	b.stop_moving()
 	b.set_state(EnemyBrain.State.GUARD)
+	# R-7: beim Ruhigwerden geht die Steuerung an das Skript zurück, daher erst danach freigeben
+	b.script_control = false
 	b.alert_level = 0.0
 	b._call_cooldown = 0.0
 	return b
@@ -95,12 +97,13 @@ func _run() -> void:
 
 	# 3) Gehörter Schuss alarmiert den Hörer selbst
 	_prep(B, base + Vector3(60, 0, 0), 40.0)
+	bb.script_control = true       # Regelfall seit R-7: das Skript führt, OnAlarm entscheidet (über HUMAN_Move z. B. Static_13 → "S13_alarm")
+	bb._alarm_notified = false
+	bb.last_alarm_type = 0
 	Events.emit_noise(B.global_position + Vector3(0, 0, 10), 300.0, m.squad.leader(), m.squad.leader().team, &"gunshot")
 	await seconds(1.0)
-	# Alarm-Skriptweg (docs/status/alarm_skriptweg.md): OnAlarm mit HUMAN_Move (z. B. Static_13 → „S13_alarm“) beendet die
-	# Suche und läuft den Skriptweg (hd2.exe 0x58E780 → 0x58C400) – das gilt ebenfalls als alarmiert.
-	check((bb.state != EnemyBrain.State.GUARD or bb.script_move_active()) and bb.alert_level >= 1.0,
-		"gehörter Schuss alarmiert den Hörer", "%s skriptweg=%s" % [bb.state_name(), bb.script_move_active()])
+	check(bb.last_alarm_type in [EnemyBrain.AL_NEAR_SHOT, EnemyBrain.AL_SHOT], "gehörter Schuss alarmiert den Hörer",
+		"Art %d, %s skriptweg=%s" % [bb.last_alarm_type, bb.state_name(), bb.script_move_active()])
 
 	# 4) Skript-Alarm (HUMAN_SetAlarm → mission.raise_alarm): Skriptakteur bekommt OnAlarm (Bit gesetzt), keine Rundmeldung
 	var bd := _prep(D, base + Vector3(0, 0, 200), 40.0)

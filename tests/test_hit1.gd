@@ -132,6 +132,8 @@ func _way_search(a: Soldier, e: Soldier, b: EnemyBrain) -> void:
 		b._script_target = near if c[1] else Vector3.INF
 		b._on_heard(near, &"explosion", a)
 		check(b.state == EnemyBrain.State.SEARCH and b.investigate_pos.is_equal_approx(near), "%s: Geräusch → Suche" % how, _state(b))
+		if b._r6() and b.state == EnemyBrain.State.SEARCH:
+			b._search(0.02)      # R-6: der Weg beginnt mit dem ersten Takt der Suche
 		check((b.has_move_target() and b._move_target.distance_to(near) < 2.5) == c[3],
 			"%s: läuft %s" % [how, "zum Alarmort" if c[3] else "nicht über die Leine hinaus"], str(b._move_target))
 		check(b._in_leash(near) == c[3], "%s: Alarmort %s" % [how, "ohne Postenleine" if c[3] else "außerhalb der Leine"])
@@ -230,6 +232,8 @@ func _reset(b: EnemyBrain) -> void:
 	b._corpse_to_check = null
 	b._alarm_notified = false      # vorher, sonst liefe OnAlarmDone
 	b.set_state(EnemyBrain.State.GUARD)
+	# R-7: beim Ruhigwerden geht die Steuerung an das Skript zurück, daher erst danach freigeben
+	b.script_control = false
 	b.last_alarm_type = 0
 	b.alarm_pos = Vector3.INF
 

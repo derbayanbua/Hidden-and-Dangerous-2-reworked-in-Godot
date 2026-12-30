@@ -701,6 +701,21 @@ func finish(success: bool, reason: String) -> void:
 	super.finish(success, reason)
 
 
+## DH2-NAV2: ARCTIC4-Eisschollen, die das Skript abbrechen lässt (r_arc3_kra_1..3_detektor.scr). Das Original-Fußwegenetz
+## (check2.bin) führt nicht über sie [B]; im Navmesh endeten Wege nach dem Abbruch in der Luft. `--nav_floes=1` = alter Stand.
+const NAV_SKIP := {"arctic4": ["Kra_1", "Kra_2", "Kra_3"]}
+
+
+func _nav_skip_bodies() -> Array:
+	var out := []
+	if orig == null or String(Game.cli.get("nav_floes", "0")) == "1":
+		return out
+	for nm: String in NAV_SKIP.get(orig_mission.to_lower(), []):
+		if orig.nodes.has(nm):
+			out.append_array((orig.nodes[nm] as Node).find_children("*", "StaticBody3D", true, false))
+	return out
+
+
 ## fix_af1_tanks [E]: Akteurmodelle liegen unter dynamic_root (nicht in der Navmesh-Quelle) → KI-Wege führten durch
 ## Tanks/Fässer (AFRICA1 m_nadrz*). Ihre Kollisionsformen werden zusätzlich als reine Netzquelle unter static_root
 ## gelegt (LevelBuilder.NAV_ONLY_LAYER, keine Physikwirkung). Nur Typ 5 (Fass) und 25 (Zerstörbares); nach einer

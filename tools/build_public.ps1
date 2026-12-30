@@ -176,7 +176,8 @@ SPIELDATEN SELBST ERZEUGEN (eigene Installation von Hidden & Dangerous 2 nötig)
 UPDATE
   Neue Version: EXE, .pck und version.txt gemeinsam ersetzen; orig_cache\ bleibt.
   Einmal exportierte bzw. hochskalierte Originaldaten (Ordner orig_cache\ und werkzeuge\) können bei jedem
-  neuen Release weiterverwendet werden – nur EXE, PCK und version.txt ersetzen.
+  neuen Release weiterverwendet werden. Meldet das Spiel beim Start, dass es einen neuen Export braucht: auch
+  pipeline\ und tools\ aus dem neuen Paket übernehmen, dann HD2-Werkzeuge.cmd, Menüpunkt 3.
   Meldung "Versionskonflikt" beim Start = EXE und .pck stammen aus verschiedenen Paketen.
 
 LAN MIT ZWEI PCS
@@ -207,7 +208,8 @@ CREATE THE GAME DATA YOURSELF (requires your own installation of Hidden & Danger
 UPDATE
   New version: replace EXE, .pck and version.txt together; orig_cache\ stays.
   Original data that has been exported or upscaled once (folders orig_cache\ and werkzeuge\) can be reused
-  with every new release – only replace EXE, PCK and version.txt.
+  with every new release. If the game says at start-up that it needs a new export: also take pipeline\ and tools\
+  from the new package, then HD2-Werkzeuge.cmd, menu item 3.
   Message "version conflict" at start-up = EXE and .pck come from different packages.
 
 LAN WITH TWO PCS

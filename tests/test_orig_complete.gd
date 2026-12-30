@@ -56,7 +56,7 @@ func _physics_process(_d: float) -> void:
 		var s := n as Soldier
 		if s == null or not s.alive:
 			continue
-		if s.team != Soldier.TEAM_AXIS and god:
+		if s.team != Soldier.TEAM_AXIS and god and not s.has_meta("hands_up"):   # Ergebene sind neutral, aber keine Schützlinge
 			# B-036 a2 Lauf 11: sas_17 fiel trotz god (Static_2) – max_health war zwischendurch wieder klein geworden
 			# B-032c Begleitschutz: auch verbündete/neutrale NPCs (cz3 Freiberg fiel im Hinterhalt detector_zlesa_1 durch
 			# einen Treffer > Gesundheit) bekommen die hohe Gesundheit, nicht nur der Trupp
@@ -254,7 +254,18 @@ func _on_squad_died(x: Soldier) -> void:
 
 
 func _done() -> bool:
-	return not is_instance_valid(m) or m.finished
+	return not is_instance_valid(m) or m.finished or _stop_goal()
+
+
+## --stop_ziel=<n>: Lauf endet, sobald Ziel n erfüllt oder verfehlt ist (kurze Vergleichsläufe)
+func _stop_goal() -> bool:
+	if not Game.cli.has("stop_ziel"):
+		return false
+	for idx in m.orig_objectives:
+		var o: Objective = m.objective(m.orig_objectives[idx])
+		if int(idx) == int(Game.cli["stop_ziel"]) and o and o.state in [Objective.State.DONE, Objective.State.FAILED]:
+			return true
+	return false
 
 
 func _wait(s: float) -> bool:

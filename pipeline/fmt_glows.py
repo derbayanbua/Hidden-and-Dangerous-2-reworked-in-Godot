@@ -38,11 +38,13 @@ def glows_of(mission):
 
 def main(argv):
     missions = argv or sorted(d for d in os.listdir(cm.CACHE) if os.path.isfile(os.path.join(cm.CACHE, d, "scene.glb")))
+    failed = 0
     for m in missions:
         try:
             g = glows_of(m)
         except Exception as ex:  # noqa: BLE001 – einzelne Mission darf scheitern
             print("%s: Fehler %s" % (m, ex))
+            failed = 1
             continue
         if g is None:
             print("%s: keine scene.4ds" % m)
@@ -51,7 +53,8 @@ def main(argv):
         with open(dst, "w", encoding="utf-8") as f:
             json.dump({"mission": m.upper(), "glows": g}, f, indent=1)
         print("%s: %d Glow-Frames" % (m, len(g)))
+    return failed
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    sys.exit(main(sys.argv[1:]))

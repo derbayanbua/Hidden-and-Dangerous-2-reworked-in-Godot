@@ -916,7 +916,22 @@ static func export_state(n: Node) -> Dictionary:
 		"back": ([String(back_weapon(s).data.id), back_weapon(s).in_mag, back_weapon(s).reserve] if back_weapon(s) else [])}
 
 
-## Stand übernehmen (Client: vom Server; Server: Munitionsstand des anfragenden Spielers)
+## JSON liefert nur Kommazahlen, Array.has(252) findet 252.0 aber nicht → Gegenstandsnummern wieder als Ganzzahl
+static func ints(v: Variant) -> Variant:
+	match typeof(v):
+		TYPE_FLOAT:
+			return int(v)
+		TYPE_ARRAY:
+			return (v as Array).map(func(x): return ints(x))
+		TYPE_DICTIONARY:
+			var out := {}
+			for k in v:
+				out[k] = ints(v[k])
+			return out
+	return v
+
+
+## Stand übernehmen (Client: vom Server; Server: Munitionsstand des anfragenden Spielers; Laden: Spielstand)
 static func import_state(n: Node, d: Dictionary, ammo_only := false) -> void:
 	revision += 1
 	if not n is Soldier:

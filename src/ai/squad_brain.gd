@@ -191,7 +191,7 @@ func clear_tasks() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if not enabled or soldier == null or not soldier.alive or soldier.is_player_controlled:
+	if not enabled or soldier == null or not soldier.alive or (soldier.is_player_controlled and not soldier.tactical_ai):
 		return
 	if not _hold_init:
 		_hold_init = true
@@ -509,6 +509,11 @@ func _keep_apart(_delta: float) -> void:
 			push += (dv / maxf(l, 0.05) if l > 0.01 else Vector3(1, 0, 0).rotated(Vector3.UP, soldier.look_yaw)) \
 				* (SquadManager.SEPARATION - l)
 	if push.length() > 0.05:
+		# nicht über eine Kante (Deck, Kai) schieben: in Schubrichtung muss Boden sein
+		var at := soldier.global_position
+		if not soldier.swimming and not soldier._ray_down(soldier.get_world_3d().direct_space_state,
+				at + push.normalized() * 0.6, at.y + 0.5, at.y - 1.0, soldier.exclude_rids()).is_finite():
+			return
 		if not has_move_target():
 			soldier.move_mode = Soldier.MoveMode.WALK
 		var mi := soldier.move_input + push.normalized() * minf(push.length() * 1.5, 1.0)

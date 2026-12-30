@@ -22,7 +22,21 @@ func _run() -> void:
 	await _grenade(m)
 	await _calm(m)
 	await _hit(m)
+	_no_climb_through_ceiling(m.squad.leader())
 	_finish()
+
+
+## Vorkragende Kanten sind erkletterbar, aber nicht durch den Balken über dem Kopf (Tunnel m_mist → Raum F_room17)
+func _no_climb_through_ceiling(s: Soldier) -> void:
+	var through := 0
+	for i in 72:
+		s.global_position = Vector3(-4.8, 5.6, -92.3)
+		s.look_yaw = TAU * i / 72.0
+		s.rotation.y = s.look_yaw
+		if s.try_climb() and s._climb_to.y > 7.0:
+			through += 1
+		s._climb_t = 0.0
+	check(through == 0, "Kein Klettern durch die Decke", "%d von 72 Winkeln" % through)
 
 
 ## 3) Treffer trotz HUMAN_SETEVENTS(false) → OnAlarm (0x590400 [B], ALPS1 ge_12–15_car: SetAlarmType(64,1) → EndScript),
@@ -105,9 +119,11 @@ func _calm(m: OrigMission) -> void:
 	check(spot.is_finite(), "Standplatz mit freier Sicht vor N24", "N24 bei %s, Platz %s" % [s.global_position, spot])
 	if not spot.is_finite():
 		return
+	Game.cli["r7"] = "0"          # hier geht es nur um die Reizanmeldung, nicht um die Skriptführung (R-7)
 	for run in [["1", false], ["0", true]]:
 		Game.cli["noa"] = run[0]
 		b.calm_down()
+		b.script_control = false
 		b.target = null
 		b.perception.awareness.clear()
 		lead.global_position = spot
@@ -135,6 +151,7 @@ func _calm(m: OrigMission) -> void:
 		lead.global_position = spot + Vector3(0, 0, 60)
 		await seconds(0.5)
 	Game.cli.erase("noa")
+	Game.cli.erase("r7")
 
 
 ## Navmesh-Punkt 8–12 m vor N24 mit freier Sicht (Augenhöhe), sonst INF

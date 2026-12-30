@@ -642,7 +642,7 @@ static func shoulder_weapon(s: Soldier) -> Weapon:
 	var bw := FieldInventory.back_weapon(s)      # B-018: zweite Langwaffe gleicher Art auf dem Rücken
 	if bw:
 		return bw
-	var w: Weapon = s.current_weapon() if s.tool == "" else null
+	var w: Weapon = s.current_weapon() if s.tool == "" and not s.weapon_slung else null
 	for slot in [WeaponData.Slot.PRIMARY, WeaponData.Slot.LAUNCHER]:
 		var wp: Weapon = s.weapons[slot] if slot < s.weapons.size() else null
 		if wp and wp != w:

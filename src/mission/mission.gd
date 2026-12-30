@@ -301,6 +301,11 @@ const KILL_FLOOR_DEPTH := 50.0
 var kill_floor_y := -INF
 
 
+## Feste Körper, die nicht ins Wegenetz gehören, weil das Missionsskript sie später entfernt (OrigMission).
+func _nav_skip_bodies() -> Array:
+	return []
+
+
 func _bake_tiles(nm: NavigationMesh) -> void:
 	# 0.11.7: Navmesh-Rampen über erkannte Treppen (StairFinder) – vor dem Einlesen der Quellgeometrie, damit sie auch
 	# in den Cache-Schlüssel eingehen. Ein Physikschritt vorher, damit die Kopfraumprobe alle Körper sieht.
@@ -325,7 +330,13 @@ func _bake_tiles(nm: NavigationMesh) -> void:
 	elif Game.cli.has("nav_partition"):
 		nm.sample_partition_type = int(Game.cli["nav_partition"]) as NavigationMesh.SamplePartitionType
 	var src := NavigationMeshSourceGeometryData3D.new()
+	var skip := {}   # Körper → Ebene, nur während des Einlesens ohne Ebene (Physik unverändert)
+	for b: StaticBody3D in _nav_skip_bodies():
+		skip[b] = b.collision_layer
+		b.collision_layer = 0
 	NavigationServer3D.parse_source_geometry_data(nm, src, nav_region)
+	for b: StaticBody3D in skip:
+		b.collision_layer = skip[b]
 	var box := src.get_bounds()
 	kill_floor_y = box.position.y - KILL_FLOOR_DEPTH if String(Game.cli.get("kill_floor", "1")) != "0" else -INF   # --kill_floor=0 = Stand vor T2c
 	# Navigationskarte gehört zur Welt des Hauptfensters und bleibt über Kartenwechsel bestehen → immer setzen
@@ -1438,6 +1449,8 @@ func _name_of(pid: String) -> String:
 func finish(success: bool, reason: String) -> void:
 	if finished:
 		return
+	if tactical_map and tactical_map.is_open:
+		tactical_map.close()
 	finished = true
 	stats["shots"] = Ballistics.shots_fired
 	Game.last_result = {
@@ -1489,6 +1502,8 @@ func serialize() -> Dictionary:
 		"squad": sq, "active": squad.active_index, "formation": squad.formation, "spacing_level": squad.spacing_level,
 		"enemies": en, "interactables": inter, "objectives": obj, "extra": _serialize_extra(),
 		"alarm": alarm_raised, "elapsed": elapsed, "stats": stats,
+		"piles": get_tree().get_nodes_in_group("field_piles").filter(func(p): return not FieldInventory.is_empty(p)) \
+			.map(func(p): return FieldInventory.export_state(p)),
 	}
 
 
@@ -1523,6 +1538,10 @@ func deserialize(d: Dictionary) -> void:
 	for n in get_tree().get_nodes_in_group("persistent"):
 		if "persistent_id" in n and d["interactables"].has(n.persistent_id):
 			n.deserialize(d["interactables"][n.persistent_id])
+	for pd in d.get("piles", []):       # abgelegte Gegenstände
+		var pp: Array = pd["pos"]
+		FieldInventory.import_state(FieldInventory.spawn_pile(dynamic_root, Vector3(pp[0], pp[1], pp[2]), ""),
+			FieldInventory.ints(pd))
 	for o in objectives:
 		if d["objectives"].has(String(o.id)):
 			o.state = int(d["objectives"][String(o.id)])

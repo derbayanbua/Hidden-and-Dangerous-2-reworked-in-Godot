@@ -1317,6 +1317,25 @@ func _check_pck_version() -> String:
 	return msg
 
 
+const CACHE_STAND := 1   ## benötigter Exportstand, immer gleich STAND in pipeline/cache_stand.py
+
+
+## Hinweis, wenn der Export in root (orig_cache) älter ist, als diese Spielversion braucht; "" = aktuell oder kein Export
+func cache_hint(root: String) -> String:
+	if not DirAccess.dir_exists_absolute(root):
+		return ""
+	var f := root.path_join("cache_stand.json")
+	var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(f)) if FileAccess.file_exists(f) else null
+	var info: Dictionary = d if d is Dictionary else {}
+	if int(info.get("stand", 0)) >= CACHE_STAND:
+		return ""
+	return "%s\n%s\n\n%s\n%s" % [
+		tr("Diese Spielversion braucht einen neuen Export der Originaldaten."),
+		tr("Letzter Export: %s") % str(info.get("datum", tr("unbekannt"))),
+		tr("Bitte die Werkzeuge aus diesem Paket starten: Menüpunkt 3, Spieldaten exportieren."),
+		tr("Das Spiel startet trotzdem, Inhalte können aber fehlen oder falsch sein.")]
+
+
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	for arg in OS.get_cmdline_user_args():
@@ -1329,6 +1348,11 @@ func _ready() -> void:
 	CUSTOM_MAPS.scan()            # eigene Karten (.pck) vor der Registrierung laden
 	_register_orig_missions()
 	_load_current_profile()
+	var hint := cache_hint(OrigLevel.cache_root())   # nach dem Profil: dessen Sprache gilt
+	if hint != "":
+		print("CACHE-STAND: ", hint)
+		if DisplayServer.get_name() != "headless" and not cli.has("autoplay") and not cli.has("screenshot"):
+			OS.alert(hint, "Dangerous Hidden 2")
 	if cli.has("screenshot"):
 		_screenshot_after(int(cli.get("frames", "120")), cli["screenshot"])
 	# B-032: Kampagnenkette im Löser (tests/test_orig_complete.gd --chain_in) – SaveGameValue-Werte des Vorgängerteils
@@ -1827,6 +1851,8 @@ func _validate_state(st: Dictionary) -> String:
 	for k in ["active", "formation", "spacing_level", "elapsed"]:
 		if st.has(k) and not (typeof(st[k]) in [TYPE_INT, TYPE_FLOAT]):
 			return "Feld 'state.%s' ist keine Zahl" % k
+	if not st.get("piles", []) is Array or not st.get("piles", []).all(func(p): return p is Dictionary and p.get("pos") is Array and p["pos"].size() == 3):
+		return "Feld 'state.piles' ist ungültig"
 	if st.has("alarm") and typeof(st["alarm"]) != TYPE_BOOL:
 		return "Feld 'state.alarm' ist kein Wahrheitswert"
 	return ""

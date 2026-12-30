@@ -363,7 +363,7 @@ func order_all(o: int, pos := Vector3.ZERO) -> void:
 ## Befehl an ein einzelnes KI-Mitglied (taktische Karte).
 func order_one(s: Soldier, o: int, pos := Vector3.ZERO) -> void:
 	var b := brain_of(s)
-	if b and s.alive and s != leader():
+	if b and s.alive and (s != leader() or s.tactical_ai):
 		b.set_order(o, pos)
 		b.plan = o == SquadBrain.Order.MOVE     # Kartenbefehl = Taktik-Plan (Befehlsmenü „Taktik-Modus“)
 		orders_changed.emit()

@@ -92,6 +92,16 @@ func _classic(m) -> void:
 				early += 1
 	check(PerfTuning.last.get("view_mode") == "classic", "PerfTuning im CLASSIC-Modus", str(PerfTuning.last.get("view_mode")))
 	check(early == 0, "keine Ausblendung vor dem Nebelende", "%d von %d (Grenze %.1f)" % [early, total, d])
+	var mg: Dictionary = PerfTuning.last.get("merge", {})
+	check(int(mg.get("groups", 0)) > 0 and int(mg["groups"]) * 3 < int(mg["merged"]), "Level-Meshes auf unter ein Drittel zusammengefasst", str(mg))
+	var ma := StandardMaterial3D.new()
+	var mb := ma.duplicate() as StandardMaterial3D
+	mb.resource_name = "anders"
+	var mc := ma.duplicate() as StandardMaterial3D
+	mc.albedo_color = Color.RED
+	var mk := PerfTuning.StaticMergeScript
+	check(mk.material_key(ma) == mk.material_key(mb) and mk.material_key(ma) != mk.material_key(mc),
+		"gleiche Materialien trotz anderem Namen zusammengefasst, verschiedene nicht")
 	# Umschalten zur Laufzeit → NEU → zurück
 	Settings.view_mode = Settings.VIEW_NEW
 	Settings.apply()

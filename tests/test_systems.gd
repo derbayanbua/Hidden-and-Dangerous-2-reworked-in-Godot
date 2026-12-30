@@ -55,6 +55,24 @@ func _run() -> void:
 			place(mm, -100 + m.squad.members.find(mm) * 2.0, 100, 0.0)
 			b.hold_pos = mm.global_position
 
+	# --- Ruhende KI-Figur (Soldier._at_rest): spart Takte, merkt aber, wenn der Boden verschwindet ---
+	var idle: Soldier = m.squad.members[1]
+	var plank := StaticBody3D.new()
+	var plank_shape := CollisionShape3D.new()
+	plank_shape.shape = BoxShape3D.new()
+	(plank_shape.shape as BoxShape3D).size = Vector3(4, 0.2, 4)
+	plank.add_child(plank_shape)
+	m.add_child(plank)
+	plank.global_position = idle.global_position + Vector3.UP * 1.2
+	idle.global_position = plank.global_position + Vector3.UP * 0.2
+	m.squad.brain_of(idle).hold_pos = idle.global_position
+	await seconds(1.0)
+	var y_on := idle.global_position.y
+	check(idle.is_on_floor() and idle._rest_n >= 4, "Ruhende KI-Figur überspringt Kollisionstakte", "n=%d" % idle._rest_n)
+	plank.queue_free()
+	await seconds(1.0)
+	check(idle.global_position.y < y_on - 0.8, "Ruhende Figur fällt, wenn der Boden verschwindet", "%.2f m" % (y_on - idle.global_position.y))
+
 	# --- Schleichen: liegend und still auf 30 m bleibt unentdeckt ---
 	place(hale, 3, 32, -PI * 0.5)
 	hale.stance_request = Soldier.Stance.PRONE
@@ -214,7 +232,10 @@ func _run() -> void:
 	await seconds(0.5)
 	var tm = m.tactical_map
 	await tap("tactical_map")
-	check(tm.is_open and get_tree().paused, "Taktische Karte öffnet und pausiert")
+	check(tm.is_open and not get_tree().paused, "Taktische Karte öffnet, Spiel läuft weiter")
+	tm.press_button("realtime")
+	tm._zoom_i = 3
+	tm._update_camera()
 	await get_tree().process_frame
 	var sp: Vector2 = tm._cam.unproject_position(ash.global_position)
 	tm._click(sp, false)
@@ -227,7 +248,8 @@ func _run() -> void:
 	var ash_pos := ash.global_position
 	await get_tree().process_frame
 	await get_tree().process_frame
-	check(ash.global_position.distance_to(ash_pos) < 0.01, "Während der Karte steht die Zeit still")
+	check(ash.global_position.distance_to(ash_pos) < 0.01, "Angehaltene Karte: die Zeit steht still")
+	tm.press_button("realtime")
 	await tap("tactical_map")
 	check(not tm.is_open and not get_tree().paused, "Karte schließen setzt Spiel fort")
 	await seconds(8.0)

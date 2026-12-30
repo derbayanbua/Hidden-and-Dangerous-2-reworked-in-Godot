@@ -551,7 +551,7 @@ func _st_rest(_delta: float) -> void:
 func _st_search() -> void:
 	# Kein Ziel, aber Suchpunkt (0x5AC2B0): näheren Wegpunkt wählen, Gang 0x4010 (Gehen) → 14 [B]; Wegpunkt = Navmesh [E]
 	if not target_pos.is_finite():
-		_enter(S_LOST, _rand_ms(LOST_MS))
+		_enter(S_LOST, 5000.0 if EnemyBrain.r6_on() else _rand_ms(LOST_MS))      # R-6 [B] 0x5496E8: kein gemerktes Ereignis
 		return
 	_go(target_pos, Soldier.Stance.STAND, Soldier.MoveMode.WALK)
 	_enter(S_SEARCH_ARRIVED)

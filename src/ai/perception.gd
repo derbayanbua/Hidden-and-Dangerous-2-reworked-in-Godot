@@ -57,6 +57,8 @@ const ORIG_GAIT_SPRINT := 1.8
 const ORIG_GAIT_RUN := 1.6
 const ORIG_GAIT_CROUCH := 1.3
 const ORIG_GAIT_SNEAK := 1.05
+const ORIG_GAIT_GUARD := 1.2
+const ORIG_GUARD_MIN := 4.0      ## Gangart Guard: mindestens 4 m (0x5A59E0) [B]
 const ORIG_SHOT_MS := 8.0                         ## 0x810BC0 = 8000 (7000 in Sonderfall 0x461A20) [B]
 
 
@@ -212,6 +214,8 @@ func orig_visibility_distance(t: Soldier) -> float:
 	var v: float = 100.0 if t.vehicle != null else ORIG_BASE[hold]
 	if t.vehicle == null and t.is_moving():
 		v *= orig_gait_factor(t)
+		if t.guard_gait and t.move_mode == Soldier.MoveMode.WALK:
+			v = maxf(v, ORIG_GUARD_MIN)
 	if t.seconds_since_shot() < ORIG_SHOT_MS:
 		v = maxf(v, ORIG_SHOT_FLOOR[hold])
 	var light := _light_of(t)
@@ -226,7 +230,7 @@ static func weapon_hold(t: Soldier) -> int:
 	if t.aiming:
 		return WeaponHold.AIMED
 	var w := t.current_weapon()
-	if t.tool != "" or w == null or w.data.action in [WeaponData.Action.MELEE, WeaponData.Action.THROWN]:
+	if t.tool != "" or t.weapon_slung or w == null or w.data.action in [WeaponData.Action.MELEE, WeaponData.Action.THROWN]:
 		return WeaponHold.AWAY
 	return WeaponHold.READY
 
@@ -236,6 +240,8 @@ static func weapon_hold(t: Soldier) -> int:
 static func orig_gait_factor(t: Soldier) -> float:
 	if t.move_mode == Soldier.MoveMode.RUN and t.stance == Soldier.Stance.STAND:
 		return ORIG_GAIT_SPRINT
+	if t.guard_gait and t.move_mode == Soldier.MoveMode.WALK:
+		return ORIG_GAIT_GUARD
 	if t.move_mode == Soldier.MoveMode.SNEAK:
 		return ORIG_GAIT_SNEAK
 	if t.stance != Soldier.Stance.STAND:

@@ -25,6 +25,12 @@ func _run() -> void:
 		if m.nav_ready and not (m.runtime and m.runtime.in_cutscene):
 			break
 		await frames(1)
+	# r_n2_face_assigner.scr verteilt 14 deutsche und 5 amerikanische Gesichter
+	var faces := {}
+	for e in m.enemies:
+		faces[e.model.face_texture] = int(faces.get(e.model.face_texture, 0)) + 1
+	check(faces.size() >= 14 and m.runtime.face_missing.is_empty(), "Gegner tragen verschiedene Gesichter",
+		"%d Gesichter, %d Zuweisungen: %s; fehlend %s" % [faces.size(), m.runtime.face_switches, faces, m.runtime.face_missing])
 	isolate_enemies([])
 	var sq := m.squad
 	var lead := sq.leader()

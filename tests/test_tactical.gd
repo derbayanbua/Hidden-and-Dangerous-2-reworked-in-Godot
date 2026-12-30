@@ -49,6 +49,7 @@ func _shot_marks(m: Mission, tm, hale: Soldier) -> void:
 	var mk: Array = tm.marks.shots.filter(func(x): return x["src"] == e)
 	check(not mk.is_empty() and (mk[0]["pos"] as Vector3).distance_to(e.global_position) < 4.0, "SP-Karte: gehörter Gegnerschuss → Marke an der Schützenlage")
 	await tap("tactical_map")
+	tm.press_button("realtime")
 	var t0 := float(mk[0]["t"]) if not mk.is_empty() else 0.0
 	await seconds(0.5)
 	check(tm.is_open and not mk.is_empty() and tm.marks.shots.has(mk[0]) and is_equal_approx(float(mk[0]["t"]), t0),
@@ -60,6 +61,7 @@ func _shot_marks(m: Mission, tm, hale: Soldier) -> void:
 			await RenderingServer.frame_post_draw
 		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://test_output/mp_minimap"))
 		get_viewport().get_texture().get_image().save_png(ProjectSettings.globalize_path("res://test_output/mp_minimap/sp_tactical_marks.png"))
+	tm.press_button("realtime")
 	await tap("tactical_map")
 	await seconds(MapMarks.SHOT_TTL + 0.5)
 	check(not tm.marks.shots.has(mk[0]) if not mk.is_empty() else false, "SP-Karte: Marke nach %.1f s verschwunden" % MapMarks.SHOT_TTL)
@@ -93,6 +95,72 @@ func _shot_marks(m: Mission, tm, hale: Soldier) -> void:
 		s.health = hp[s][1]
 
 
+## 3D-Ansicht in Echtzeit: gedrehte Kamera, Anführer hört auf Befehle, Angriff per Klick, Steuerung zurück beim Schließen
+func _live_3d(m: Mission, tm, hale: Soldier, ash: Soldier) -> void:
+	place(hale, 0, 30, 0.0)
+	place(ash, 4, 32, 0.0)
+	var hb := m.squad.brain_of(hale)
+	var roe0 := hb.roe
+	await tap("tactical_map")
+	tm._zoom_i = 3
+	tm.selected.clear()
+	tm.turn(1.2, 0.25)
+	var goal := m.lb.ground(-6, 22)
+	var hit: Vector3 = tm.ground_at(tm._cam.unproject_position(goal))
+	check(hit.distance_to(goal) < 0.6, "Gedrehte Kamera: Klick trifft den Geländepunkt", "%.2f m" % hit.distance_to(goal))
+	var c0: Vector3 = tm._center
+	var fwd := Vector3(-sin(tm._yaw), 0, -cos(tm._yaw))
+	Input.action_press("tac_cam_forward")
+	await seconds(0.3)
+	Input.action_release("tac_cam_forward")
+	var dc: Vector3 = (tm._center - c0) * Vector3(1, 0, 1)
+	check(dc.length() > 0.5 and dc.normalized().dot(fwd) > 0.99, "Verschieben folgt der Blickrichtung", str(dc))
+	tm._click(tm._cam.unproject_position(hale.global_position), false)
+	check(tm.selected.has(hale), "Anführer auswählbar")
+	tm._click(tm._cam.unproject_position(goal), false)
+	check(hb.order == SquadBrain.Order.MOVE, "Anführer nimmt den Wegpunkt an")
+	for i in 900:
+		await frames(1)
+		if not tm.plans.has(hale):
+			break
+	check(hale.global_position.distance_to(goal) < 2.5 and hale.is_player_controlled and tm.is_open,
+		"Anführer läuft in Echtzeit zum Wegpunkt", "%.1f m" % hale.global_position.distance_to(goal))
+	# Angriff auf einen bekannten Gegner
+	var e: Soldier = null
+	for x in m.enemies:
+		if x.alive:
+			e = x
+			break
+	var ep := e.global_position
+	e.global_position = m.lb.ground(10, 14, 0.3)
+	await frames(2)
+	(ash.get_node("Perception") as Perception).awareness[e] = 1.0
+	tm.selected.clear()
+	tm.selected.append(ash)
+	tm._click(tm._cam.unproject_position(e.global_position), false)
+	var ab := m.squad.brain_of(ash)
+	check(ab.action_target == e and ab.action_kind == "kill", "Klick auf bekannten Gegner = Angriff")
+	ab.clear_tasks()
+	ab.cease_fire()
+	e.global_position = ep
+	tm.add_waypoint(hale, m.lb.ground(0, 30))
+	await tap("tactical_map")
+	check(not tm.plans.has(hale) and not hale.tactical_ai and hb.roe == roe0, "Schließen: Plan des Anführers endet, Feuerregel zurück")
+	var h0 := hale.global_position
+	await seconds(0.5)
+	check(hale.global_position.distance_to(h0) < 0.6, "Anführer bleibt nach dem Schließen stehen")
+	Input.action_press("move_back")
+	await seconds(1.5)
+	Input.action_release("move_back")
+	check(hale.global_position.distance_to(h0) > 1.5, "Spieler steuert den Anführer wieder selbst",
+		"%.1f m" % hale.global_position.distance_to(h0))
+	await tap("tactical_map")
+	await tap("pause")
+	check(not tm.is_open and not get_tree().paused, "Esc schließt die Karte, ohne das Pausemenü zu öffnen")
+	place(hale, 0, 30, 0.0)
+	await seconds(0.3)
+
+
 func _run() -> void:
 	for i in 600:
 		if mission() and mission().squad and mission().squad.leader():
@@ -115,7 +183,7 @@ func _run() -> void:
 	# --- Taktische Karte: Original-Knopfleiste ---
 	var tm = m.tactical_map
 	await tap("tactical_map")
-	check(tm.is_open and get_tree().paused, "Karte offen, Spiel angehalten")
+	check(tm.is_open and not get_tree().paused, "Karte offen, Spiel läuft weiter")
 	var names := ["regroup", "wait01", "wait02", "stay", "kneel", "lie", "sprint", "run", "walk", "slow", "aggresive",
 		"defensive", "passive", "delete", "deleteall", "TMcamera", "realtime", "options"]
 	var all_btn := true
@@ -130,9 +198,9 @@ func _run() -> void:
 	tm.press_button("TMcamera")
 	check(tm._zoom_i == (z0 + 1) % 5, "Kamerastufe 1×–16× umschaltbar")
 	tm.press_button("realtime")
-	check(not get_tree().paused, "Echtzeit: Spiel läuft bei offener Karte")
-	tm.press_button("realtime")
-	check(get_tree().paused, "Echtzeit aus: wieder angehalten")
+	check(get_tree().paused, "Echtzeit aus: Spiel angehalten")
+	await tap("pause_game")
+	check(not get_tree().paused and tm.is_open, "PAUSE-Taste: Spiel läuft wieder, Karte bleibt offen")
 	# Plan: zwei Wegpunkte, der erste geduckt mit Warten auf Signal 1
 	await get_tree().process_frame
 	tm._click(tm._cam.unproject_position(ash.global_position), false)
@@ -190,6 +258,7 @@ func _run() -> void:
 	tm.selected.append(ash)
 	tm.press_button("deleteall")
 	check(not tm.plans.has(ash) and ab.order == SquadBrain.Order.HOLD, "ALLE LÖSCHEN verwirft den Plan")
+	await _live_3d(m, tm, hale, ash)
 	await _shot_marks(m, tm, hale)
 
 	# --- HUD-Lücken (GAP Abschnitt 4): Zeitzünder-Liste, Waffensymbole aller Originalwaffen ---

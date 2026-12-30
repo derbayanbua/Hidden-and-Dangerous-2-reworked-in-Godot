@@ -30,8 +30,8 @@ func _sample() -> void:
 		if b.surrendered:
 			_gave_up[e] = true
 		# Fluchtbedingung wie EnemyBrain._combat (Panik, nicht standhaft, Feind ≥ 15 m)
-		elif b.state == EnemyBrain.State.COMBAT and ((b.morale < 20.0 and b.morale_initial < 90.0) or not b.is_armed()) \
-				and not (b.is_armed() and b.morale_initial >= 75.0) and is_instance_valid(b.target) and b.target.alive \
+		elif b.state == EnemyBrain.State.COMBAT and ((b.morale < 20.0 and b.morale_initial < 90.0) or not b.has_gun()) \
+				and not (b.has_gun() and b.morale_initial >= 75.0) and is_instance_valid(b.target) and b.target.alive \
 				and b.distance_to(b.target.global_position) >= EnemyBrain.SURRENDER_DIST:
 			_fled[e] = true
 

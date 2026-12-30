@@ -267,7 +267,7 @@ func _process(delta: float) -> void:
 		if not is_instance_valid(tr["target"]):
 			_tracks.erase(tr)
 			continue
-		if tr.get("ai", false) and float(tr["t"]) > 0.5 and _ai_interrupted(tr["target"]):
+		if tr.get("ai", false) and float(tr["t"]) > 0.5 and _ai_interrupted(tr["target"], tr["loop"]):
 			_tracks.erase(tr)
 			_release_if_idle(tr["target"])
 			continue
@@ -284,13 +284,15 @@ func _process(delta: float) -> void:
 		_apply(tr)
 
 
-func _ai_interrupted(t: Node3D) -> bool:
+func _ai_interrupted(t: Node3D, loop: bool) -> bool:
 	if not (t is Soldier):
 		return false
 	var s := t as Soldier
-	if not s.alive or Vector2(s.velocity.x, s.velocity.z).length() > 0.4:
-		return true
 	var b = s.get_node_or_null("EnemyBrain")
+	# R-13 [B] 0x775970: Gehen stoppt eine Schleife nicht (ARCTIC2 Static_13 „vedecjde“), nur SetAnim selbst
+	var on_way: bool = loop and b != null and b.script_move_active()
+	if not s.alive or (not on_way and Vector2(s.velocity.x, s.velocity.z).length() > 0.4):
+		return true
 	return b != null and (b.state == EnemyBrain.State.COMBAT or b.state == EnemyBrain.State.SEARCH)
 
 

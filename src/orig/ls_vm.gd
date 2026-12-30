@@ -290,9 +290,13 @@ func _call(fname: String, args: Array) -> void:
 		"ENDSCRIPT":
 			ended = true
 			terminated = true
+			var died := events.has("ONDEATH")      # tödlicher Treffer: OnAlarm (über EndScript) und OnDeath im selben Takt [E]
 			events.clear()
 			stack.clear()
 			atomic = false
+			if died:
+				fire("ONDEATH")
+				ended = true      # OnDeath beginnt im nächsten Takt, hinter EndScript läuft nichts mehr
 			if rt != null and rt.has_method("on_end_script"):
 				rt.on_end_script(self)
 			return

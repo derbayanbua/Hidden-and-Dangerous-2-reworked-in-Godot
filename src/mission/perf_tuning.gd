@@ -74,7 +74,9 @@ static func apply(m: Node) -> Dictionary:
 				if s <= float(step[0]):
 					var rng := float(step[1]) * k
 					if classic_d > 0.0:
-						rng = classic_d + s      # Abstand zählt zur Objektmitte: Größe zuschlagen (Rand noch im Nebel)
+						# Abstand zählt zur Objektmitte: Größe zuschlagen (Rand noch im Nebel). Für alle derselbe Zuschlag –
+						# mit der genauen Größe hatte jedes Objekt eine eigene Sichtweite, StaticMerge fasste kaum etwas zusammen
+						rng = classic_d + float(steps.back()[0])
 					if rng <= 0.0:
 						break                                # NEU: groß = nie ausblenden (Schatten bleiben)
 					gi.visibility_range_end = rng

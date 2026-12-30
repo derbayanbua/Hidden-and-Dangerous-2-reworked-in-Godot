@@ -28,6 +28,7 @@ static func apply(m: Node) -> Dictionary:
 		skip[g] = true
 	for v in orig.volumetric_nodes:
 		skip[v] = true
+	var mat_keys := {}        # Material -> Inhaltsschlüssel
 	var groups := {}          # Schlüssel -> {mat, shadow, range, margin, items: [[mesh, surface, xform]]}
 	var hide: Array = []
 	var stack: Array = [[root, false]]
@@ -58,7 +59,9 @@ static func apply(m: Node) -> Dictionary:
 		var ck := Vector3i(floori(c3.x / cell), floori(c3.y / cell), floori(c3.z / cell))
 		for s in mi.mesh.get_surface_count():
 			var mat := mi.get_active_material(s)
-			var key := "%d|%d|%d|%.1f|%s|%d" % [mat.get_instance_id() if mat else 0, int(mi.cast_shadow),
+			if not mat_keys.has(mat):
+				mat_keys[mat] = material_key(mat)
+			var key := "%s|%d|%d|%.1f|%s|%d" % [mat_keys[mat], int(mi.cast_shadow),
 				mi.mesh.surface_get_format(s) & 0xFF, rng, str(ck), mi.layers]
 			if not groups.has(key):
 				groups[key] = {"mat": mat, "shadow": mi.cast_shadow, "range": rng, "margin": mi.visibility_range_end_margin,
@@ -94,6 +97,16 @@ static func apply(m: Node) -> Dictionary:
 	last = st
 	print("PERF: Zusammenfassung %d Meshes -> %d Gruppen (%d geschützt)" % [st.merged, st.groups, st.skipped_protected])
 	return st
+
+
+## Gleicher Schlüssel = gleiches Aussehen: alle gespeicherten Eigenschaften außer Name/Pfad (Texturen über ihre Instanz).
+## NORMANDY2 legt dasselbe Material bis zu 57× unter anderem Namen an (1002 Materialien, 209 verschiedene).
+static func material_key(mat: Material) -> String:
+	var out := []
+	for p in mat.get_property_list():
+		if p.usage & PROPERTY_USAGE_STORAGE and not String(p.name).begins_with("resource_"):
+			out.append(mat.get(p.name))
+	return str(out)
 
 
 static func _eligible(mi: MeshInstance3D) -> bool:

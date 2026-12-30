@@ -149,6 +149,9 @@ func attach_script(owner: Node3D, file: String) -> LsVM:
 	var vm := LsVM.new(c, owner, self, file)
 	vms.append(vm)
 	vm_of[owner] = vm
+	var b := _brain(vm)
+	if b and b._r7():
+		b.script_control = true     # R-7 [B]: Skriptführung (Gehirnart 5) bis EndScript
 	return vm
 
 
@@ -195,14 +198,34 @@ var _timer_left := -1.0
 var _formation_t := 0.0
 
 
+## R-12 [B] Gegnerformationen 5–10 (0x596760, 0x5971E0): Plätze (seitlich, vor) in Vielfachen des Abstands, Platz 0 = Anführer
+const FORM_SLOTS := {
+	"line": [Vector2(1, 0), Vector2(2, 0), Vector2(3, 0), Vector2(4, 0), Vector2(5, 0)],
+	"column": [Vector2(0, -1), Vector2(0, -2), Vector2(0, -3), Vector2(0, -4), Vector2(0, -5)],
+	"quad2x3": [Vector2(1, 0), Vector2(0, -1), Vector2(1, -1), Vector2(0, -2), Vector2(1, -2)],
+	"quad3x2": [Vector2(1, 0), Vector2(2, 0), Vector2(0, -1), Vector2(1, -1), Vector2(2, -1)],
+	"arrowsharp": [Vector2(-1, -1), Vector2(1, -1), Vector2(-2, -2), Vector2(2, -2), Vector2(-3, -3)],
+	"arrowinvert": [Vector2(-1, 1), Vector2(1, 1), Vector2(-2, 2), Vector2(2, 2), Vector2(-3, 3)],
+}
+const FORM_DIRS := [Vector2(-0.5, 1), Vector2(0.5, 1), Vector2(-1, 1), Vector2(1, 1), Vector2(0, 1)]   ## nur Pfeile [B]
+
+
+## R-12 an; `--form2=0` = eigenes Muster bis 0.13.2 (nur Vergleichsläufe)
+static func form2_on() -> bool:
+	return String(Game.cli.get("form2", "1")) != "0"
+
+
 ## Formationsmitglieder halten ihren Platz relativ zum Anführer (nur ohne Kampf/Alarm).
-## Platzmuster nach Formationstyp; Abstände = FORMATION_SetScale/1000 m (Annahme).
+## Altes Platzmuster (--form2=0) nach Formationstyp; Abstände = FORMATION_SetScale/1000 m (Annahme).
 func _update_formations() -> void:
 	for lead in formations.keys():
 		if not is_instance_valid(lead) or (lead is Soldier and not (lead as Soldier).alive):
 			formations.erase(lead)
 			continue
 		var f: Dictionary = formations[lead]
+		if form2_on():
+			_form_slots(lead, f)
+			continue
 		var sc: float = f["scale"]
 		var i := 0
 		for mem in f["members"]:
@@ -229,6 +252,37 @@ func _update_formations() -> void:
 			if (mem as Node3D).global_position.distance_to(slot) > 1.5:
 				b.script_move(slot)
 			i += 1
+
+
+func _form_slots(lead: Node3D, f: Dictionary) -> void:
+	var basis := Basis(Vector3.UP, (lead as Soldier).look_yaw if lead is Soldier else lead.global_rotation.y)
+	var type := String(f["type"])
+	var members: Array = f["members"]
+	for i in mini(members.size(), 5):
+		var s := members[i] as Soldier if is_instance_valid(members[i]) else null
+		var b := s.get_node_or_null("EnemyBrain") as EnemyBrain if s and s.alive else null
+		if b == null or b.suspended or b.state == EnemyBrain.State.COMBAT or b.state == EnemyBrain.State.SEARCH:
+			continue
+		var v: Vector2 = FORM_SLOTS[type][i]
+		var off := basis * Vector3(v.x, 0, -v.y) * float(f["scale"])
+		var slot: Vector3 = lead.global_position + off
+		if s.global_position.distance_to(slot) > 1.5:
+			slot = _form_goal(b, lead.global_position, off)
+		if slot.is_finite() and s.global_position.distance_to(slot) > 1.5:
+			if not (b.has_move_target() and b._script_target.distance_to(slot) < 1.0):
+				b.script_move(slot)
+		elif not b.has_move_target():
+			var d: Vector2 = FORM_DIRS[i] if type.begins_with("arrow") else Vector2(0, 1)
+			b.script_look_at = s.global_position + basis * Vector3(d.x, 0, -d.y) * 20.0
+
+
+## Platz auf dem Wegenetz und nicht im tiefen Wasser; sonst auf halbem bzw. viertel Weg zum Anführer [E], INF = keiner
+func _form_goal(b: EnemyBrain, from: Vector3, off: Vector3) -> Vector3:
+	for k: float in [1.0, 0.5, 0.25]:
+		var q := b.reachable_point(from + off * k)
+		if q.is_finite() and not (mission.water_level_at(q) > q.y + 1.1):      # NAN = kein Wasser
+			return q
+	return Vector3.INF
 
 
 func vm_for(n: Node) -> LsVM:
@@ -382,6 +436,9 @@ func call_api(vm: LsVM, fname: String, args: Array):
 					ovm.stack.clear()
 					vms.erase(ovm)
 					vm_of.erase(sf2)
+					var ob := _brain(ovm)
+					if ob and ob._r7():
+						ob.leave_script_control()
 			return null
 		"SENDSIGNAL":
 			var target := _frame_arg(vm, args[0])
@@ -790,8 +847,12 @@ func call_api(vm: LsVM, fname: String, args: Array):
 		"HUMAN_MOVERANDOMRADIUS":
 			var b5 := _brain(vm)
 			if b5:
+				# R-11 [B] 0x42208F/0x520530: Zufallsknoten in Weglänge r ab dem aktuellen Wegknoten; keiner → sofort weiter
 				var r3 := float(vm.value(args[0])) if args.size() > 0 else 5.0
-				b5.script_move(b5.home_pos + Vector3(randf_range(-r3, r3), 0, randf_range(-r3, r3)))
+				var near := checkpoints.nodes_within(checkpoints.nearest_node(b5.soldier.global_position, CHECKPOINT_SNAP), r3)
+				if near.is_empty():
+					return null
+				b5.script_move(checkpoints.base_pos[near.pick_random()])
 				return {"wait_until": b5.script_move_done, "timeout": 30.0}
 			return null
 		"HUMAN_STOP":
@@ -819,6 +880,7 @@ func call_api(vm: LsVM, fname: String, args: Array):
 		"HUMAN_SETMODE_WALK", "HUMAN_SETMODE_RUN", "HUMAN_SETMODE_SILENCE", "HUMAN_SETMODE_GUARD":
 			var s := _soldier(vm)
 			if s:
+				s.guard_gait = fname == "HUMAN_SETMODE_GUARD" and EnemyBrain.guard2_on()      # R-5: Clip und Sichtstufe, Tempo offen
 				s.move_mode = {"HUMAN_SETMODE_WALK": Soldier.MoveMode.WALK, "HUMAN_SETMODE_RUN": Soldier.MoveMode.RUN,
 					"HUMAN_SETMODE_SILENCE": Soldier.MoveMode.SNEAK, "HUMAN_SETMODE_GUARD": Soldier.MoveMode.WALK}[fname]
 				var bb := _brain(vm)
@@ -856,7 +918,9 @@ func call_api(vm: LsVM, fname: String, args: Array):
 		"HUMAN_WEAPONONARM":
 			var s4 := _soldier(vm)
 			if s4:
-				s4.aiming = LsVM._truthy(vm.value(args[0]))
+				s4.weapon_slung = not LsVM._truthy(vm.value(args[0]))      # R-10 [B] 0x58F830/0x58F880: Hand bzw. Schulter, kein Anschlag
+				if s4.weapon_slung:
+					s4.aiming = false
 			return null
 		"HUMAN_SETALARM":
 			var b10 := _brain(vm)
@@ -958,16 +1022,24 @@ func call_api(vm: LsVM, fname: String, args: Array):
 		"FORMATION_CREATE":
 			var fl := _frame_arg(vm, args[0])
 			if fl:
-				formations[fl] = {"members": [], "type": "line", "scale": 3.0}
+				formations[fl] = {"members": [], "type": "arrowsharp" if form2_on() else "line", "scale": 2.5 if form2_on() else 3.0}   # 0x4608A0, 0x597880 [B]
 			return null
 		"FORMATION_ADDMEMBER", "FORMATION_DELMEMBER":
 			var fm := _frame_arg(vm, args[0])
 			for lead in formations:
-				formations[lead]["members"].erase(fm)
+				if form2_on():       # Platz wird frei, die übrigen behalten ihren (0x597F80 nimmt den ersten freien) [B]
+					formations[lead]["members"] = formations[lead]["members"].map(func(x): return null if not is_instance_valid(x) or x == fm else x)
+				else:
+					formations[lead]["members"].erase(fm)
 			if fname == "FORMATION_ADDMEMBER" and args.size() > 1:
 				var fl2 := _frame_arg(vm, args[1])
 				if fm and formations.has(fl2):
-					formations[fl2]["members"].append(fm)
+					var fms: Array = formations[fl2]["members"]
+					var free := fms.find(null)
+					if free >= 0:
+						fms[free] = fm
+					else:
+						fms.append(fm)
 			return null
 		"FORMATION_DESTROY":
 			formations.erase(_frame_arg(vm, args[0]))
@@ -981,7 +1053,8 @@ func call_api(vm: LsVM, fname: String, args: Array):
 		"FORMATION_SETSCALE":
 			var fs := _frame_arg(vm, args[0])
 			if formations.has(fs):
-				formations[fs]["scale"] = clampf(float(vm.value(args[1])) / 1000.0, 1.0, 10.0)
+				var fsv := float(vm.value(args[1]))
+				formations[fs]["scale"] = fsv * 0.01 if form2_on() else clampf(fsv / 1000.0, 1.0, 10.0)      # 0x4174C5 [B]
 			return null
 		# --- Gegner zählen / Abfragen ---
 		"_GETNUMLIVEENEMIES", "_GETCOUNTOFCARNAGEENEMIES":
@@ -1199,13 +1272,14 @@ func call_api(vm: LsVM, fname: String, args: Array):
 			return null
 		"FRM_SETCAMERAFRAME":
 			_cam_target = _frame_arg(vm, args[0]) if args.size() > 0 else null
+			_cam_turn = -1.0
 			return null
 		"FRM_SETCAMERAFRAMESLIDE":
+			# R-9 [B] 0x419528: Blickziel wie SetCameraFrame, die Kamera schwenkt mit Argument 2 (°/s) dorthin, sie fährt nicht
 			var sf := _frame_arg(vm, args[0])
-			if sf and in_cutscene:
-				var tw := create_tween()
-				tw.tween_property(_cut_cam, "global_position", sf.global_position + Vector3.UP * 2.0,
-					maxf(float(vm.value(args[1])) if args.size() > 1 else 3.0, 0.1))
+			if sf:
+				_cam_target = sf
+				_cam_turn = float(vm.value(args[1])) if args.size() > 1 else -1.0
 			return null
 		"CSC_FADEOUT", "CSC_FADEIN":
 			var ms := float(vm.value(args[0])) if args.size() > 0 else 500.0
@@ -1275,6 +1349,7 @@ func call_api(vm: LsVM, fname: String, args: Array):
 				bw.wait_for_player = LsVM._truthy(vm.value(args[0]))
 				bw.wait_stop_dist = float(vm.value(args[1])) if args.size() > 1 else 12.0
 				bw.wait_resume_dist = float(vm.value(args[2])) if args.size() > 2 else 8.0
+				bw.wait_turn = args.size() > 3 and LsVM._truthy(vm.value(args[3]))
 			return null
 		# --- Hunde (DOG_*) ---
 		"DOG_SETAIMODE_AGGRESSIVE", "DOG_SETAIMODE_DEFENSIVE", "DOG_SETAIMODE_ZOMBIE":
@@ -1331,9 +1406,7 @@ func call_api(vm: LsVM, fname: String, args: Array):
 			var enter := LsVM._truthy(vm.value(args[1])) if args.size() > 1 else true
 			var seat := int(vm.value(args[2])) if args.size() > 2 else -1
 			var bname := _str(vm.value(args[0])) if args.size() > 0 else ""
-			if bname == "" and enter and EnemyBrain.arc1_on():
-				return null   # A1-2 [E]: leerer Name + einsteigen (ARCTIC1 Kulometcik OnAlarmDone), Bedeutung offen – nicht absitzen
-			return _board(vm, bname if enter else "", seat)
+			return _board(vm, bname if enter else "", seat)      # R-14 [B] 0x421CB5: leerer Name ODER False = aussteigen
 		"HUMAN_DRIVE":
 			var sd := _soldier(vm)
 			var veh := sd.vehicle as Vehicle if sd else null
@@ -1427,6 +1500,8 @@ func call_api(vm: LsVM, fname: String, args: Array):
 					var tb: EnemyBrain = tw3.get_node_or_null("EnemyBrain")
 					if tb:
 						tb.stop_moving()
+						tb.home_pos = cp.global_position      # Posten zieht mit um (ARCTIC3 Tele_1–5 liefen sonst zum Spawn)
+						tb.home_yaw = tb.soldier.look_yaw
 			return null
 		"FRM_CREATEPARTICLE":
 			var pf := _frame_arg(vm, args[1]) if args.size() > 1 else null
@@ -2305,6 +2380,12 @@ func _explosion(pos: Vector3, radius: float, damage: float, sound: Array = [6, 0
 func _set_ai_mode(b: EnemyBrain, fname: String) -> void:
 	if b == null:
 		return
+	if b._r7():
+		# R-7 [B] 0x58F610: speichert nur den Modus; er wirkt, sobald EndScript an die Gegner-KI übergibt
+		b.zombie_mode = fname == "HUMAN_SETAIMODE_ZOMBIE"
+		if not b.zombie_mode:
+			b.ai_mode = EnemyBrain.Mode.AGGRESSIVE if fname == "HUMAN_SETAIMODE_AGGRESSIVE" else EnemyBrain.Mode.DEFENSIVE
+		return
 	match fname:
 		"HUMAN_SETAIMODE_ZOMBIE":
 			b.script_control = true
@@ -2328,6 +2409,7 @@ var cutscene_id := 0
 var _cutscene_vm: LsVM
 var _cut_cam: Camera3D
 var _cam_target: Node3D
+var _cam_turn := -1.0           ## Schwenktempo zum Blickziel in °/s, −1 = sofort (0x4676BA) [B]
 var _cam_frame: Node3D           ## aktive Original-Kamera (kann einer Spur folgen)
 var _fade: ColorRect
 var _skip_label: Label
@@ -2399,6 +2481,7 @@ func run_cutscene(n: int, vm: LsVM) -> void:
 			cutscene_end_reason = "fallback"
 			end_cutscene())
 	_cutscene_vm = vm
+	_close_tactical()
 	mission.controller.input_enabled = false
 	if mission.hud:
 		mission.hud.visible = false
@@ -2418,6 +2501,8 @@ func set_fake_cutscene(on: bool) -> void:
 	fake_cutscene_log.append([on, Time.get_ticks_msec()])     # 0.11.7 Nachweis Löserlauf (AP-49b)
 	if mission == null:
 		return
+	if on:
+		_close_tactical()
 	if mission.controller:
 		mission.controller.input_enabled = not on
 	if in_cutscene:
@@ -2429,6 +2514,13 @@ func set_fake_cutscene(on: bool) -> void:
 		_cam_target = null
 		if mission.get("rig") and mission.rig.camera:
 			mission.rig.camera.current = true
+
+
+## Der Taktik-Modus läuft in Echtzeit: vor einer Sequenz schließen, sonst behielte er Kamera und Steuerung
+func _close_tactical() -> void:
+	var tm = mission.get("tactical_map")
+	if tm and tm.is_open:
+		tm.close()
 
 
 ## Skript führt die Kamera (echte oder Fake-Cutscene)
@@ -2488,15 +2580,30 @@ func _fade_to(a: float, secs: float) -> void:
 func _process(_delta: float) -> void:
 	if in_cutscene and not auto_skip:
 		_cutscene_auto_end(_delta)
+	var view := _cut_cam.global_basis      # laufender Schwenk: der Kameraframe gibt nur noch die Lage vor
 	if script_camera_active() and is_instance_valid(_cam_frame):
 		_cut_cam.global_transform = _cam_frame.global_transform
 		if fake_cutscene and not _cut_cam.current:
 			_cut_cam.current = true
 	if in_cutscene and is_instance_valid(_cam_target):
-		_cut_cam.look_at(_cam_target.global_position, Vector3.UP)
+		_aim_cut_camera(_delta, view)
 	if _snow and mission.rig and mission.rig.camera:
 		var cam := _cut_cam if in_cutscene or (fake_cutscene and is_instance_valid(_cam_frame)) else mission.rig.camera
 		_snow.global_position = cam.global_position + Vector3.UP * 8.0
+
+
+## Je Takt Tempo × Zeit / Restwinkel des Wegs; am Ziel folgt der Blick sofort (0x4676BA–0x4676E6) [B]
+func _aim_cut_camera(delta: float, view: Basis) -> void:
+	var from := view.get_rotation_quaternion()
+	_cut_cam.look_at(_cam_target.global_position, Vector3.UP)
+	if _cam_turn < 0.0:
+		return
+	var to := _cut_cam.global_basis.get_rotation_quaternion()
+	var rest := rad_to_deg(from.angle_to(to))
+	if rest <= _cam_turn * delta:
+		_cam_turn = -1.0
+	else:
+		_cut_cam.global_basis = Basis(from.slerp(to, _cam_turn * delta / rest))
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -2674,18 +2781,20 @@ static func weather_quality_factor() -> float:
 
 ## Engine-Ereignisse an das Skript des Akteurs weiterreichen.
 ## ARC-1/ARC-4 [B] 0x41984A–0x41985E: EndScript eines Menschen hebt Suspend auf und meldet die Reize wieder an
-## (die Übergabe an die eigene KI 0x58F680 bleibt beim bisherigen Weg über HUMAN_SETAIMODE_*)
+## und übergibt an die Gegner-KI (0x58F680 → 0x5A3F20, R-7)
 func on_end_script(vm: LsVM) -> void:
 	var b := _brain(vm)
 	if b and EnemyBrain.arc1_on():
 		b.suspended = false
 		b.stimuli_registered = true
+		if b._r7() and b.soldier.alive:      # EndScript steht auch in OnDeath
+			b.leave_script_control()
 
 
-func notify(n: Node, key: String) -> void:
+## true = das Skript hat einen Block für dieses Ereignis und führt ihn aus
+func notify(n: Node, key: String) -> bool:
 	var vm: LsVM = vm_of.get(n)
-	if vm:
-		vm.fire(key)
+	return vm != null and vm.fire(key)
 
 
 # --- Spielstand (B-030/AP-1, GO-001) --------------------------------------------------------
@@ -2694,7 +2803,8 @@ func notify(n: Node, key: String) -> void:
 const SAVE_VERSION := 1
 const BRAIN_SCRIPT_PROPS := ["ai_mode", "script_control", "zombie_mode", "suspended", "script_alarm_enabled",
 	"script_stance", "script_move_mode", "alarm_mask", "events_enabled", "last_alarm_type", "wait_for_player",
-	"wait_stop_dist", "wait_resume_dist", "home_pos", "home_yaw", "stationary", "enabled", "look_around", "stimuli_registered"]
+	"wait_stop_dist", "wait_resume_dist", "home_pos", "home_yaw", "stationary", "enabled", "look_around", "stimuli_registered",
+	"_alarm_notified", "wait_turn"]
 const DOG_PROPS := ["suspended", "aggressive", "run_mode", "sight_range", "hear_range", "health", "alarmed",
 	"attacking", "attack_any", "move_target", "lying", "owner_frame"]
 var _rev := {}     ## Spielstand: Node -> ["$a"|"$w", Name] (nur während save_state)
@@ -2991,6 +3101,9 @@ func load_state(d: Dictionary) -> Array:
 				missing += 1
 				continue
 		vm.load_state(st, load_value)
+		var vb := _brain(vm)
+		if vb and vb._r7():
+			vb.script_control = not vm.terminated      # auch für Spielstände vor R-7
 		restored[vm] = true
 	var stale := 0
 	for vm in vms:
@@ -3008,7 +3121,7 @@ func load_state(d: Dictionary) -> Array:
 	for f in d.get("formations", []):
 		var lead = load_value(f.get("lead"))
 		if lead is Node3D:
-			formations[lead] = {"members": (f.get("members", []) as Array).map(load_value).filter(func(x): return x is Node3D),
+			formations[lead] = {"members": (f.get("members", []) as Array).map(load_value).filter(func(x): return x is Node3D or (x == null and form2_on())),
 				"type": String(f.get("type", "line")), "scale": float(f.get("scale", 3.0))}
 	var w: Dictionary = d.get("weather", {})
 	if not w.is_empty():
