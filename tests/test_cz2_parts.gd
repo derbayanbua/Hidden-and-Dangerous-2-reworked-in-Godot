@@ -61,6 +61,7 @@ func teleport(p: Vector3) -> void:
 
 func kill(s: Soldier) -> void:
 	if s and s.alive:
+		s.set_suspended_hidden(false)   # suspendiert = nicht verwundbar; hier geht es nur um die Ziele
 		s.apply_hit(5000.0, &"head", lead(), Vector3.FORWARD)
 
 

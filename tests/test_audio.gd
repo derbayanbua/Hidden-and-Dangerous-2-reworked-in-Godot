@@ -199,6 +199,8 @@ func _check_speech_locks(m: Mission, e: Soldier, victim: Soldier) -> void:
 	var es: Array = m.enemies
 	var v1: Soldier = es[1]
 	var v2: Soldier = es[2]
+	for i in range(1, 5):
+		(es[i] as Soldier).set_suspended_hidden(false)   # suspendiert = nicht verwundbar; KI bleibt stumm
 	_speech_free(v1)
 	v1.apply_hit(1.0, &"torso", null, Vector3.FORWARD)
 	check(spoke.call(OrigAudio.EV_HURT) == 1 and _lock_left(v1, OrigAudio.EV_HURT) > 0.1 and _lock_left(v1, OrigAudio.EV_HURT) <= 0.2,

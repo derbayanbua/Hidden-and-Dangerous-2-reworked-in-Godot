@@ -249,6 +249,8 @@ func _test_type(ty: Array, pos: Vector3) -> void:
 		crew = _next_gunner()
 		if crew:
 			v.board(crew, false, main_seat if main_seat >= 0 else 0)
+	if crew:
+		crew.set_suspended_hidden(false)   # Reserve aus der Welt geholt, KI bleibt stumm
 	var dm := v.damage_model
 	if v.armored and dm:
 		var hp0: Array = dm.zones.map(func(z): return int(z["hp"]))

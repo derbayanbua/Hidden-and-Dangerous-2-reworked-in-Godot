@@ -519,7 +519,34 @@ func current_speed() -> float:
 
 # --- Physik / Bewegung -------------------------------------------------------
 
+## HUMAN_Suspend wie im Original [B] 0x5AC170 (C_Human::Freeze): Figur aus der Welt – unsichtbar, ohne Kollision und
+## Bewegung, für die KI nicht sichtbar, nicht verwundbar. Gruppen bleiben (Ziele und Spielstand zählen sie weiter).
+var suspended_hidden := false
+var _shown_state := [true, 1, 1]      ## visible, collision_layer, collision_mask vor dem Ausblenden
+
+
+func set_suspended_hidden(on: bool) -> void:
+	on = on and alive
+	if on == suspended_hidden:
+		return
+	suspended_hidden = on
+	if on:
+		_shown_state = [visible, collision_layer, collision_mask]
+		visible = false
+		collision_layer = 0
+		collision_mask = 0
+		velocity = Vector3.ZERO
+		trigger = false
+		aiming = false
+	else:
+		visible = _shown_state[0]
+		collision_layer = _shown_state[1]
+		collision_mask = _shown_state[2]
+
+
 func _physics_process(delta: float) -> void:
+	if suspended_hidden:
+		return
 	if not alive:
 		velocity.x = 0
 		velocity.z = 0
@@ -1982,7 +2009,7 @@ func _release_grenade() -> void:
 # --- Schaden -----------------------------------------------------------------
 
 func apply_hit(amount: float, zone: StringName, attacker: Node, direction: Vector3) -> void:
-	if not alive:
+	if not alive or suspended_hidden:
 		return
 	if Net.is_online:
 		if not Net.is_authority():
