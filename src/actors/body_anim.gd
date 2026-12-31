@@ -295,7 +295,9 @@ func _sector(local: Vector2) -> String:
 ## Gangart nach tatsächlicher Geschwindigkeit (gilt auch für Netzfiguren ohne Gangartangabe): Schwellen zwischen den
 ## Clips (m/s) so, dass Schleichen/Gehen/Laufschritt/Sprint des Spiels je einen eigenen Original-Clip bekommen;
 ## das Abspieltempo gleicht den Rest an (wenig Fußgleiten). 10 % Hysterese gegen Flackern [D].
-const MODE_THRESH := [[1.05, 2.4, 4.3], [0.4, 1.0], [0.2, 0.7]]
+## Stehend liegt die erste Schwelle mittig zwischen Schleichen (0,95) und Gehen (1,7): mit 1,05 blieb nach dem
+## Zurückschalten vom Gehen wegen der Hysterese (0,945) der Geh-Clip stehen.
+const MODE_THRESH := [[1.25, 2.4, 4.3], [0.4, 1.0], [0.2, 0.7]]
 
 
 func _pick_mode(stance: int, d: String, speed: float, wounded: bool) -> int:

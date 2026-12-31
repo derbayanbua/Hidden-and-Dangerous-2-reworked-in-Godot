@@ -33,6 +33,7 @@ $suites = @(
   @{ name = "test_ai_ap6";   args = "--headless -- --mission=a1_blizzard --autoplay=test_ai --phase=ap6" },
   @{ name = "test_ai_fight"; args = "--headless -- --mission=a1_blizzard --autoplay=test_ai --phase=fight" },   # 0.13 Gefecht 0x548840
   @{ name = "test_b044";     args = "--headless -- --mission=a1_blizzard --autoplay=test_b044" },   # B-044 Gegner-Stillstand
+  @{ name = "test_pace_display"; args = "--headless -- --mission=a1_blizzard --autoplay=test_pace_display" },
   @{ name = "test_ally_no2"; args = "--headless -- --mission=no2_schwerttaenzer --autoplay=test_ally_no2" },   # 0.10.1 Verbündete Schwerttänzer
   @{ name = "test_ally_a1";  args = "--headless -- --mission=a1_blizzard --autoplay=test_ally_no2" },   # 0.10.1 Seite 4 (Rebel)
   @{ name = "test_orig_save"; args = "--headless -- --mission=a1_blizzard --autoplay=test_orig_save" },
