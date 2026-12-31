@@ -79,6 +79,7 @@ $suites = @(
   @{ name = "test_range_menu"; args = "--headless -- --autoplay=test_range_menu --profiles_dir=user://test_range_menu --noimport"; timeout = 600 },   # 0.11.8 Schiessstand im SP-Menue
   @{ name = "test_custom_maps"; args = "--headless -- --autoplay=test_custom_maps --custom_maps_dir=user://test_custom_maps --profiles_dir=user://test_custom_maps_p --noimport"; timeout = 600 },   # Eigene Karten (.pck): Vorlage, Manifest, Menue, Pruefsumme
   @{ name = "test_language"; args = "--headless -- --autoplay=test_language --profiles_dir=user://test_language --noimport" },
+  @{ name = "test_translations"; args = "--headless -- --autoplay=test_translations --noimport" },   # Texte im Code gegen locale/ui_texts.csv
   @{ name = "test_b022b";    args = "--headless -- --autoplay=test_b022b --profiles_dir=user://test_b022b --noimport" },
   @{ name = "test_tactical"; args = "--headless -- --mission=m01_funkfeuer --autoplay=test_tactical" },
   @{ name = "test_movies";   args = "--headless -- --autoplay=test_movies --profiles_dir=user://test_movies --noimport" },
