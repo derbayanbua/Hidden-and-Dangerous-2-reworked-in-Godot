@@ -224,12 +224,29 @@ func _build_sector_boxes() -> Array:
 				var cur: AABB = by_sector[par]
 				ab = cur.merge(ab)
 			by_sector[par] = ab
+	_add_sector_meshes(orig, by_sector)
 	for k in by_sector:
 		var box: AABB = by_sector[k]
 		# Sektoren mit Gelände/Großflächen (> 80 m) sind keine Innenräume
 		if box.size.x < 80.0 and box.size.z < 80.0 and box.size.y > 1.5:
 			out.append([k, box])
 	return out
+
+
+## Die meisten Sektoren haben ihre Wände nur in der Kartengeometrie (glTF-Knoten „sector …“), nicht als Objekte in
+## scene.json – ohne diese blieb die Kamera in den meisten Räumen im Außenmodus und geriet in/hinter die Wände.
+## Most sectors have their walls only in the map mesh under the "sector …" node, not as placed objects.
+func _add_sector_meshes(orig, by_sector: Dictionary) -> void:
+	var root = orig.get("root")
+	if root == null:
+		return
+	for sec in (root as Node).find_children("sector *", "Node3D", true, false):
+		var key := String(sec.name)
+		for mi in sec.find_children("*", "MeshInstance3D", true, false):
+			if (mi as MeshInstance3D).mesh == null:
+				continue
+			var ab: AABB = (mi as MeshInstance3D).global_transform * (mi as MeshInstance3D).get_aabb()
+			by_sector[key] = ab if not by_sector.has(key) else (by_sector[key] as AABB).merge(ab)
 
 
 var _binoc_last := false
