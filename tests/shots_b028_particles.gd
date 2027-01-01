@@ -38,7 +38,8 @@ func _run() -> void:
 			await get_tree().create_timer(t if t < 1.0 else t - 0.4).timeout
 			var img := get_viewport().get_texture().get_image()
 			img.save_png(ProjectSettings.globalize_path("res://test_output/b028/particle_%d_%02d.png" % [id, int(t * 10)]))
-		n.queue_free()
+		if is_instance_valid(n):      # einmalige Effekte entfernen sich selbst
+			n.queue_free()
 		await frames(5)
 	check(true, "Partikelbilder geschrieben (%d Effekte)" % ids.size())
 	_finish()

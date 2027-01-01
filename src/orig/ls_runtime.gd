@@ -1104,7 +1104,7 @@ func call_api(vm: LsVM, fname: String, args: Array):
 		"FRM_CREATEINDEXEDPARTICLE":
 			var pf2 := _frame_arg(vm, args[1]) if args.size() > 1 else null
 			if pf2:
-				var node := _particles(int(vm.value(args[0])), pf2.global_position, true)
+				var node := _particles(int(vm.value(args[0])), pf2.global_position, true, pf2)
 				_particle_index += 1
 				_indexed_particles[_particle_index] = node
 				if args.size() > 2 and args[2][0] == "var":
@@ -1506,7 +1506,7 @@ func call_api(vm: LsVM, fname: String, args: Array):
 		"FRM_CREATEPARTICLE":
 			var pf := _frame_arg(vm, args[1]) if args.size() > 1 else null
 			if pf:
-				_particles(int(vm.value(args[0])), pf.global_position)
+				_particles(int(vm.value(args[0])), pf.global_position, false, pf)
 			return null
 		"MAKEEXPLOSION":
 			# (Frame, a, b): Radius = b·0,001 m, Stärke = a·0,001 (re_notes_interactive.md §2 [P]);
@@ -2290,8 +2290,10 @@ func _ground(p: Vector3) -> Vector3:
 ## Original-Partikelsysteme (B-028/O-007): Index = Eintrag der Tabelle TABLES\effects.def (orig_particles.gd).
 ## Stoßeffekte enden nach ihrer Lebensdauer; Dauereffekte (FRM_CreateParticle) laufen 60 s [E: Original-Dauer nicht
 ## dekodiert], indizierte bis FRM_Finish/DestroyIndexedParticle.
-func _particles(id: int, pos: Vector3, indexed := false) -> Node3D:
-	var node := OrigParticles.spawn(id, pos, mission.dynamic_root)
+## Mit Frame übernimmt der Effekt dessen Ausrichtung und wandert mit (wie im Original), sonst zeigt er nach oben.
+func _particles(id: int, pos: Vector3, indexed := false, frame: Node3D = null) -> Node3D:
+	var node := OrigParticles.spawn(id, pos, mission.dynamic_root,
+		frame.global_basis if frame else OrigParticles.UPWARDS, frame)
 	if not indexed:
 		if OrigParticles.is_continuous(id):
 			# 0.11.7: Karte kann vorher entladen sein (Kartenwechsel) → freigegebener Lambda-Capture; erst prüfen

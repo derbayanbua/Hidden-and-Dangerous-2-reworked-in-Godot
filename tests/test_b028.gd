@@ -50,17 +50,37 @@ func _particle_tests(rt, m) -> void:
 	check(OrigParticles.kind_of(46) == "fire" and OrigParticles.kind_of(10) == "smoke" and OrigParticles.kind_of(64) == "explosion"
 		and OrigParticles.kind_of(3) == "sparks" and OrigParticles.kind_of(7) == "water",
 		"Arten je Typ: Feuer/Rauch/Explosion/Funken/Wasser")
-	var n: Node3D = OrigParticles.spawn(64, Vector3(0, 50, 0), m.dynamic_root)
-	var gps := n.get_children().filter(func(c): return c is GPUParticles3D)
-	check(gps.size() == (d64.get("emitters", []) as Array).size() and gps.size() == 3, "Fassexplosion: ein Partikelsystem je Emitter (3)")
-	check((gps[0] as GPUParticles3D).one_shot and not OrigParticles.is_continuous(64), "Explosion = Stoß (einmalig)")
-	var mat := (gps[0] as GPUParticles3D).draw_pass_1.surface_get_material(0) as StandardMaterial3D
-	check(mat and mat.blend_mode == BaseMaterial3D.BLEND_MODE_ADD and mat.albedo_texture != null,
+	var n := OrigParticles.spawn(64, Vector3(0, 50, 0), m.dynamic_root) as OrigParticleEffect
+	var kinds: Array = d64.get("emitters", [])
+	check(kinds.size() == 3 and (kinds[0].get("frames", []) as Array).size() > 0
+		and (kinds[0].get("phases", []) as Array).size() > 0, "Fassexplosion: 3 Partikelarten mit Bildern und Phasen")
+	check(not n.particles.is_empty() and not OrigParticles.is_continuous(64), "Explosion = Stoß (einmalig)")
+	var mi := n.find_children("*", "MultiMeshInstance3D", false, false)
+	var mat := ((mi[0] as MultiMeshInstance3D).multimesh.mesh as QuadMesh).material as ShaderMaterial
+	check(mat.shader.code.contains("blend_add") and mat.get_shader_parameter("tex").get_width() > 1,
 		"additive Mischung + Originaltextur d_explos01")
-	var c := OrigParticles.spawn(10, Vector3(0, 50, 0), m.dynamic_root)
-	var g10 := c.get_child(0) as GPUParticles3D
-	check(OrigParticles.is_continuous(10) and not g10.one_shot and absf(g10.lifetime - 5.0) < 0.01,
-		"Zigarettenrauch: Dauerausstoß, Lebensdauer 5000 ms")
+	var c := OrigParticles.spawn(10, Vector3(0, 50, 0), m.dynamic_root) as OrigParticleEffect
+	c.step(1000)
+	check(OrigParticles.is_continuous(10) and not c.particles.is_empty() and not c.is_over(), "Zigarettenrauch: Dauerausstoß")
+	# Bewegung wie im Original: ein Teilchen wächst, steigt und spielt seine Bilder ab
+	var puff := {"frames": [[0.0, 0.0, 0.5, 1.0], [0.5, 0.0, 1.0, 1.0]], "frame_time": 100, "burst_min": 1, "size": 1.0,
+		"speed": 2.0, "alpha": 0.0, "phases": [
+			{"dir": [0.0, 1.0, 0.0], "duration": 500, "end_size": 3.0, "end_alpha": 1.0, "rot_speed": 1.0},
+			{"dir": [0.0, 1.0, 0.0], "duration": 500, "end_size": 3.0, "end_alpha": 0.0}]}
+	var e := OrigParticleEffect.new()
+	m.dynamic_root.add_child(e)
+	e.set_process(false)
+	e.setup({"emitters": [puff]}, null, Basis.IDENTITY)
+	e.step(250)
+	var p = e.particles[0]
+	check(absf(p.size - 2.0) < 0.01 and absf(p.alpha - 0.5) < 0.01 and absf(p.pos.y - 0.5) < 0.01
+		and absf(p.rot - 0.25) < 0.01 and p.frame == 1, "nach 250 ms: Größe, Deckkraft, Weg, Drehung, Bild",
+		"%.2f %.2f %.2f %.2f %d" % [p.size, p.alpha, p.pos.y, p.rot, p.frame])
+	e.step(250)
+	e.step(500)
+	e.step(1)
+	check(e.particles.is_empty() and e.is_over(), "nach der letzten Phase verschwunden")
+	e.queue_free()
 	n.queue_free()
 	c.queue_free()
 	# Skriptbefehle

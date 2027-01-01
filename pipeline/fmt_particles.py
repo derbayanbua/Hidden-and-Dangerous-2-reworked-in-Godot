@@ -7,19 +7,15 @@ Aufbau (Chunks: u16 Kennung, u32 Groesse inkl. Kopf) [B = Struktur gelesen, P = 
       0x0064  u8 ?, u8 Mischart (1 = normal/Alpha, 2 = additiv: alle Feuer/Muendungs-Effekte) [P]
       0x0065  Name (slowakisch/tschechisch, z. B. "53-vybuch cisterna")
       0x0066  Textur (MAPS\\d_*.tga)
-      0x0067  Emitter (1..n)
-        0x00C8 u32 Stoss-Anzahl, u32 ?, u32 Rate/s; f32 @44..@72: Groesse min/max, Geschw. min/max, Wachstum [P]
-        0x00CA f32 @16/@20/@24 = Alpha Anfang/Mitte/Ende [P]
-        0x00CB enthaelt 0x012C: vec3 Ausdehnung @8, u32 Lebensdauer ms @24, f32 @44 Steigen, rgb Farbe @52,
-              f32 @84 Schwerkraft [P]; 0x012E ?
-        0x00CC u32 Flag
-      0x0068 f32 20, 50 (Sichtweiten?) ; 0x0069 u32 5, 6 [P]
-
-Zuordnung Index -> Skript belegt durch Namen und Skriptverwendung (docs/status/b028.md): 108 "Afrika2 cut-piesok za
-jeepom" = cutscene_af2 JEEPprach, 114 "fire works" = TUTORIAL t_fw*, 113 "meteorit" = af3b_ee meteor, 23 "dymovnica
-cervena" = africa4 dymovnica, 16 "dym junkers 88" = af2_actprelet dymzkridla, 53 "vybuch cisterna" = af1 cisterny.
-
-Aufruf: pyenv\\Scripts\\python.exe -I fmt_particles.py
+      0x0067  particle kind (1..n). Layout as in the reconstructed engine source
+              (github.com/RellHaiser/HD2_SabreSquadron, src/game/particles.cpp):
+        0x00C8 i32 burst min, burst max, rate/s, unused, fade start ms, fade rate, repeat, delay ms;
+               vec3 position, position variance; f32 size, speed, alpha, rotation, each followed by its variance
+        0x00CA i32 loop frame, ms per frame, count, then count x (u0, v0, u1, v1)
+        0x00CB motion phase (one or more), 0x012C: vec3 direction, variance; i32 duration ms, variance; f32 gravity,
+               rotation speed, variance, end size, variance; vec3 colour, variance; f32 end alpha, variance,
+               acceleration, variance
+        0x00CC u32 flags (1 = particles stay in the world instead of moving with the emitter)
 """
 import io
 import json
@@ -49,30 +45,48 @@ def _chunks(b, off, end):
         off += sz
 
 
+def _vec(p, o):
+    return [round(_f(p, o), 4), round(_f(p, o + 4), 4), round(_f(p, o + 8), 4)]
+
+
+def _i(p, o):
+    return struct.unpack_from("<i", p, o)[0] if o + 4 <= len(p) else 0
+
+
+def _phase(b, s, e):
+    """Bewegungsphase (Chunk 0xCB): die Werte, auf die ein Teilchen sich zubewegt."""
+    for cid, ps, pe in _chunks(b, s, e):
+        if cid != 0x12C:
+            continue
+        q = b[ps:pe]
+        r = lambda o: round(_f(q, o), 4)
+        return {"dir": _vec(q, 0), "dir_var": _vec(q, 12), "duration": _i(q, 24), "duration_var": _i(q, 28),
+                "gravity": r(32), "rot_speed": r(36), "rot_speed_var": r(40), "end_size": r(44),
+                "end_size_var": r(48), "color": _vec(q, 52), "color_var": _vec(q, 64), "end_alpha": r(76),
+                "end_alpha_var": r(80), "accel": r(84), "accel_var": r(88)}
+    return None
+
+
 def _emitter(b, s, e):
-    em = {}
+    """Eine Teilchenart (Chunk 0x67): Ausstoß, Startwerte, Animationsbilder und Bewegungsphasen."""
+    em = {"frames": [], "phases": [], "loop_frame": 0, "frame_time": 100, "world": False}
     for cid, ps, pe in _chunks(b, s, e):
         p = b[ps:pe]
+        r = lambda o: round(_f(p, o), 4)
         if cid == 0xC8:
-            em.update({"burst": _u(p, 0), "u4": _u(p, 4), "rate": _u(p, 8),
-                       "size": [round(_f(p, 44), 4), round(_f(p, 48), 4), round(_f(p, 52), 4), round(_f(p, 56), 4)],
-                       "speed": [round(_f(p, 56), 4), round(_f(p, 64), 4)], "grow": round(_f(p, 72), 4),
-                       "angle": round(_f(p, 84), 4)})
+            em.update({"burst_min": _i(p, 0), "burst_max": _i(p, 4), "rate": _i(p, 8), "fade_start": _i(p, 16),
+                       "fade_rate": _i(p, 20), "repeat": _i(p, 24), "delay": _i(p, 28), "pos": _vec(p, 32),
+                       "pos_var": _vec(p, 44), "size": r(56), "size_var": r(60), "speed": r(64), "speed_var": r(68),
+                       "alpha": r(72), "alpha_var": r(76), "rot": r(80), "rot_var": r(84)})
         elif cid == 0xCA:
-            em["alpha"] = [round(_f(p, 16), 4), round(_f(p, 20), 4), round(_f(p, 24), 4)]
+            em["loop_frame"], em["frame_time"], n = _i(p, 0), _i(p, 4), _i(p, 8)
+            em["frames"] = [[round(_f(p, 12 + 16 * k + 4 * j), 5) for j in range(4)] for k in range(n)]
         elif cid == 0xCB:
-            for sid, qs, qe in _chunks(b, ps, pe):
-                if sid == 0x12C:
-                    q = b[qs:qe]
-                    em["extent"] = [round(_f(q, 8), 4), round(_f(q, 12), 4), round(_f(q, 16), 4)]
-                    em["f20"] = round(_f(q, 20), 4)
-                    em["life_ms"] = _u(q, 24)
-                    em["rise"] = round(_f(q, 44), 4)
-                    em["end_color"] = [round(_f(q, 52), 4), round(_f(q, 56), 4), round(_f(q, 60), 4)]
-                    em["gravity"] = round(_f(q, 84), 4)
-                    em["raw"] = q.hex()
+            ph = _phase(b, ps, pe)
+            if ph:
+                em["phases"].append(ph)
         elif cid == 0xCC:
-            em["flag"] = _u(p, 0)
+            em["world"] = bool(_u(p, 0) & 1)
     return em
 
 
@@ -149,7 +163,7 @@ def main():
         print("Partikeltexturen:", ex)
     with open(os.path.join(out_dir, "particles.json"), "w", encoding="utf-8") as fo:
         json.dump({"source": "TABLES\\effects.def (fmt_particles.py, Semantik [P] docs/status/b028.md)",
-                   "effects": fxs}, fo, indent=1, ensure_ascii=False)
+                   "format": 2, "effects": fxs}, fo, indent=1, ensure_ascii=False)
     print("Partikeleffekte: %d, Texturen: %d/%d -> %s" % (len(fxs), n_tex, len(want), out_dir))
 
 
