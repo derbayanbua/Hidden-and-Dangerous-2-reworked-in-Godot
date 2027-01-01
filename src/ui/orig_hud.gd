@@ -433,13 +433,15 @@ func _update_rest(active: Soldier, delta: float) -> void:
 	# --- linkes Feld: Haltung und Gangart ---
 	_show_el("pkneel", active.stance == Soldier.Stance.CROUCH)
 	_show_el("play", active.stance == Soldier.Stance.PRONE)
-	var mm := active.move_mode
-	var moving := active.current_speed() > 0.3
-	for pair in [["mwalk", mm == Soldier.MoveMode.WALK or mm == Soldier.MoveMode.SNEAK or active.stance != Soldier.Stance.STAND],
-			["mrun", mm == Soldier.MoveMode.JOG and active.stance == Soldier.Stance.STAND],
-			["msprint", mm == Soldier.MoveMode.RUN and active.stance == Soldier.Stance.STAND]]:
-		if elements.has(pair[0]):
-			(elements[pair[0]]["node"] as Control).modulate.a = 1.0 if pair[1] and moving else 0.3
+	# Wie im Original (C_StancePanel): die gewählte Gangart, auch im Stehen und in jeder Haltung, aufaddiert –
+	# Schleichen keine, Gehen eine, Laufschritt zwei, Sprint drei Markierungen; die übrigen sind aus.
+	var pace := [Soldier.MoveMode.SNEAK, Soldier.MoveMode.WALK, Soldier.MoveMode.JOG, Soldier.MoveMode.RUN] \
+		.find(active.effective_move_mode())
+	for i in 3:
+		var nm: String = ["mwalk", "mrun", "msprint"][i]
+		if elements.has(nm):
+			(elements[nm]["node"] as Control).modulate.a = 1.0
+		_show_el(nm, pace > i)
 	# --- Kompass: Ziffernblatt dreht gegen die Blickrichtung, Nadel zeigt nach oben ---
 	if elements.has("kmpscvr"):
 		(elements["kmpscvr"]["node"] as Control).rotation = active.look_yaw

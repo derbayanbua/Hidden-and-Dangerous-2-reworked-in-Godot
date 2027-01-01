@@ -659,10 +659,15 @@ func stance_transitioning() -> bool:
 	return _stance_lock > 0.0
 
 
+## Gangart, in der sich die Figur wirklich bewegen würde: Sprinten geht nur stehend, mit Ausdauer und ohne Anschlag.
+func effective_move_mode() -> int:
+	if move_mode == MoveMode.RUN and (stamina < 5.0 or aiming or stance != Stance.STAND):
+		return MoveMode.JOG if is_player_controlled else MoveMode.WALK
+	return move_mode
+
+
 func _update_movement(delta: float) -> void:
-	var mode := move_mode
-	if mode == MoveMode.RUN and (stamina < 5.0 or aiming or stance != Stance.STAND):
-		mode = MoveMode.JOG if is_player_controlled else MoveMode.WALK
+	var mode := effective_move_mode()
 	if _climb_t > 0.0:
 		_update_climb(delta)
 		return
