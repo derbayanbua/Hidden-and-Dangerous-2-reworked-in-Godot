@@ -181,7 +181,7 @@ Ziele erfüllt,Ziele erfüllt,Objectives completed,Objectifs remplis,Obiettivi c
 Dienststerne,Dienststerne,Service stars,Étoiles de service,Stelle di servizio,Estrellas de servicio,Služební hvězdy
 Lokales Profil (zählt nicht online),Lokales Profil (zählt nicht online),Local profile (does not count online),Profil local (ne compte pas en ligne),Profilo locale (non conta online),Perfil local (no cuenta en línea),Místní profil (nepočítá se online)
 Kein offizieller Build – Masterserver nicht verfügbar.,Kein offizieller Build – Masterserver nicht verfügbar.,Not an official build – master server unavailable.,Version non officielle – serveur maître indisponible.,Build non ufficiale – master server non disponibile.,Compilación no oficial – servidor maestro no disponible.,Neoficiální sestavení – hlavní server nedostupný.
-Masterserver nicht erreichbar – LAN, Favoriten und Beitritt per IP weiter nutzbar.,Masterserver nicht erreichbar – LAN, Favoriten und Beitritt per IP weiter nutzbar.,Master server unreachable – LAN, favourites and joining by IP still work.,Serveur maître injoignable – LAN, favoris et connexion par IP toujours disponibles.,Master server non raggiungibile – LAN, preferiti e accesso via IP ancora disponibili.,Servidor maestro inaccesible – LAN, favoritos y conexión por IP siguen disponibles.,Hlavní server nedostupný – LAN, oblíbené a připojení přes IP stále fungují.
+"Masterserver nicht erreichbar – LAN, Favoriten und Beitritt per IP weiter nutzbar.","Masterserver nicht erreichbar – LAN, Favoriten und Beitritt per IP weiter nutzbar.","Master server unreachable – LAN, favourites and joining by IP still work.","Serveur maître injoignable – LAN, favoris et connexion par IP toujours disponibles.","Master server non raggiungibile – LAN, preferiti e accesso via IP ancora disponibili.","Servidor maestro inaccesible – LAN, favoritos y conexión por IP siguen disponibles.","Hlavní server nedostupný – LAN, oblíbené a připojení přes IP stále fungují."
 Serverliste ungültig.,Serverliste ungültig.,Server list invalid.,Liste des serveurs invalide.,Elenco server non valido.,Lista de servidores no válida.,Neplatný seznam serverů.
 Bitte Spiel aktualisieren.,Bitte Spiel aktualisieren.,Please update the game.,Veuillez mettre le jeu à jour.,Aggiorna il gioco.,Actualiza el juego.,Aktualizujte prosím hru.
 HINZUFÜGEN,HINZUFÜGEN,ADD,AJOUTER,AGGIUNGI,AÑADIR,PŘIDAT
@@ -237,3 +237,14 @@ Letzter Export: %s,Letzter Export: %s,Last export: %s,Dernière exportation : %s
 unbekannt,unbekannt,unknown,inconnu,sconosciuto,desconocida,neznámý
 "Bitte die Werkzeuge aus diesem Paket starten: Menüpunkt 3, Spieldaten exportieren.","Bitte die Werkzeuge aus diesem Paket starten: Menüpunkt 3, Spieldaten exportieren.","Please start the tools from this package: menu item 3, Export game data.","Lancez les outils de ce paquet : point de menu 3, Export game data.","Avviare gli strumenti di questo pacchetto: voce di menu 3, Export game data.","Inicie las herramientas de este paquete: opción de menú 3, Export game data.","Spusťte nástroje z tohoto balíčku: položka nabídky 3, Export game data."
 "Das Spiel startet trotzdem, Inhalte können aber fehlen oder falsch sein.","Das Spiel startet trotzdem, Inhalte können aber fehlen oder falsch sein.","The game starts anyway, but content may be missing or wrong.","Le jeu démarre quand même, mais des contenus peuvent manquer ou être incorrects.","Il gioco si avvia comunque, ma alcuni contenuti possono mancare o essere errati.","El juego se inicia de todos modos, pero puede faltar contenido o ser incorrecto.","Hra se přesto spustí, obsah však může chybět nebo být chybný."
+KI-Soldaten je Team,KI-Soldaten je Team,AI soldiers per team,,,,
+NAMEN ÜBER SPIELERN ERLAUBEN,NAMEN ÜBER SPIELERN ERLAUBEN,ALLOW NAMES ABOVE PLAYERS,,,,
+TREFFERANZEIGE SCHÜTZE ERLAUBEN,TREFFERANZEIGE SCHÜTZE ERLAUBEN,ALLOW HIT MARKER FOR SHOOTER,,,,
+TREFFER-RICHTUNG GETROFFENER,TREFFER-RICHTUNG GETROFFENER,HIT DIRECTION WHEN HIT,,,,
+Admin-Login,Admin-Login,Admin login,,,,
+Admin-Passwort,Admin-Passwort,Admin password,,,,
+MEHRSPIELER-SPIEL - INTERNET,MEHRSPIELER-SPIEL - INTERNET,MULTIPLAYER GAME - INTERNET,,,,
+SICHTWEITE:,SICHTWEITE:,VIEW DISTANCE:,,,,
+WASSER:,WASSER:,WATER:,,,,
+Feuern gesperrt,Feuern gesperrt,Firing disabled,,,,
+Luft,Luft,Air,,,,
