@@ -47,7 +47,23 @@ var move_fire_range := 35.0
 var runtime: Node                 ## LsRuntime, falls die Mission Originalskripte nutzt
 var script_control := false       ## HUMAN_SETAIMODE_Zombie: nur Skript, keine eigene Taktik
 var zombie_mode := false          ## B-021: Original-Modus 0x400 (Zombie): Leine min(Sicht/3; 25) m, Suche 7–12 s
-var suspended := false            ## HUMAN_Suspend(true)
+## HUMAN_Suspend(true): friert die KI ein und nimmt die Figur aus der Welt (Soldier.set_suspended_hidden).
+## [B] Im Original wartet der Befehl 2 s, erst dann verschwindet die Figur (C_Human::Freeze); Wecken wirkt sofort.
+const SUSPEND_HIDE_DELAY := 2.0
+var _hide_in := 0.0
+var suspended := false:
+	set(v):
+		if v and not suspended:
+			_hide_in = SUSPEND_HIDE_DELAY
+		suspended = v
+		if soldier and not v:
+			soldier.set_suspended_hidden(false)
+
+
+## Ausblenden ohne Wartezeit (Spielstand laden: die Figur war schon aus der Welt).
+func hide_suspended_now() -> void:
+	_hide_in = 0.0
+	soldier.set_suspended_hidden(suspended)
 var stimuli_registered := true    ## ARC-4: für Reize angemeldet (Suspend ab, SETEVENTS(True)/EndScript an)
 var script_alarm_enabled := true  ## SetAlarmType(…, true/false)
 var script_stance := -1
@@ -801,6 +817,10 @@ func _physics_process(delta: float) -> void:
 		_surrender_tick(delta)
 		return
 	if suspended:
+		if _hide_in > 0.0:
+			_hide_in -= delta
+			if _hide_in <= 0.0:
+				soldier.set_suspended_hidden(true)
 		# B-020: HUMAN_Suspend friert den Akteur ein. Vorher blieb die letzte Laufabsicht stehen – ARCTIC1 Kanisternik lief
 		# als „ruhender“ Akteur geradeaus weiter, den Hang hinunter und aus der Karte.
 		soldier.move_input = Vector3.ZERO

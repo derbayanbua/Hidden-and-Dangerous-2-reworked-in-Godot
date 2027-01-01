@@ -123,6 +123,9 @@ func _update_sight(dt: float) -> void:
 		var t := node as Soldier
 		if t == null or not t.alive:
 			continue
+		if t.suspended_hidden:
+			visible_now[t] = false
+			continue
 		var tpos := t.global_position + Vector3.UP * (1.2 if t.stance == Soldier.Stance.STAND else (0.8 if t.stance == Soldier.Stance.CROUCH else 0.3))
 		var to := tpos - eye
 		var seen := false

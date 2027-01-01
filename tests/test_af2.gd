@@ -158,7 +158,7 @@ func _census(m: OrigMission) -> void:
 			continue
 		present += 1
 		var so := s as Soldier
-		if so.is_visible_in_tree() and (so.model == null or so.model.visible or so.vehicle != null):
+		if so.suspended_hidden or (so.is_visible_in_tree() and (so.model == null or so.model.visible or so.vehicle != null)):   # suspendiert = aus der Welt
 			visible += 1
 		else:
 			print("AF2 unsichtbar: %s pos %s" % [nm, so.global_position])

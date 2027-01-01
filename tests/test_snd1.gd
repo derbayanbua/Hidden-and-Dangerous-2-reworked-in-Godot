@@ -124,11 +124,13 @@ func _run() -> void:
 	e.apply_hit(0.5, &"torso", a, Vector3.FORWARD)
 	check(is_equal_approx(eb.morale, 35.0), "Treffer: Moral −15", "%.0f" % eb.morale)
 	var e2: Soldier = m.enemies[1]
+	e2.set_suspended_hidden(false)   # suspendiert = aus der Welt; zurückholen, KI bleibt stumm
 	e2.global_position = e.global_position + Vector3(4, 0, 0)
 	eb.morale = 50.0
 	e2.apply_hit(1000.0, &"torso", null, Vector3.FORWARD)
 	check(not e2.alive and is_equal_approx(eb.morale, 45.0), "Todesschrei eines Kameraden gehört: Moral −5", "%.0f" % eb.morale)
 	var e3: Soldier = m.enemies[2]
+	e3.set_suspended_hidden(false)
 	e3.global_position = e.global_position + Vector3(-4, 0, 0)
 	e3.apply_hit(1000.0, &"head", null, Vector3.FORWARD)
 	check(not e3.alive and is_equal_approx(eb.morale, 45.0), "Stummer Tod (Kopftreffer): Moral unverändert", "%.0f" % eb.morale)

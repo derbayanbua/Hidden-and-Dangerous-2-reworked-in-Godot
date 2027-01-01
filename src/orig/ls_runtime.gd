@@ -3062,6 +3062,8 @@ func load_state(d: Dictionary) -> Array:
 					s.add_to_group("team_%d" % s.team)
 			if b and e.has("script"):
 				_load_props(b, e["script"])
+				if b is EnemyBrain and b.suspended:
+					b.hide_suspended_now()
 				b.set_physics_process(bool(b.get("enabled")) if "enabled" in b else true)
 			var esc: EscortBrain = s.get_node_or_null("EscortBrain")
 			if bool(e.get("escort", false)) and esc == null and s.alive:

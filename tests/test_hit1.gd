@@ -158,6 +158,7 @@ func _killer(m: Mission, a: Soldier, e: Soldier, b: EnemyBrain) -> void:
 	var mates: Array[Soldier] = []
 	for s: Soldier in m.enemies:
 		if s != e and s.alive and s.team == e.team:
+			s.set_suspended_hidden(false)   # suspendiert = aus der Welt; zurückholen, KI bleibt stumm
 			mates.append(s)
 	check(mates.size() >= 3, "Drei weitere Gegner", str(mates.size()))
 	if mates.size() < 3:
